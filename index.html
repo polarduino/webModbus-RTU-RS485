@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="pl" data-theme="auto">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WebModbus Tester</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1 data-i18n="appTitle">WebModbus Tester</h1>
+      <span class="version" id="appVersion">v1.0.0</span>
+      <span class="badge badge-rtu">RTU</span>
+    </div>
+    <div class="topbar-controls">
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button type="button" class="btn-chip active" data-lang="pl" title="Polski">🇵🇱 PL</button>
+        <button type="button" class="btn-chip" data-lang="en" title="English">🇬🇧 EN</button>
+      </div>
+      <div class="theme-switch" role="group" aria-label="Theme">
+        <button type="button" class="btn-chip" data-theme-set="light" data-i18n="themeLight">Jasny</button>
+        <button type="button" class="btn-chip active" data-theme-set="auto" data-i18n="themeAuto">Auto</button>
+        <button type="button" class="btn-chip" data-theme-set="dark" data-i18n="themeDark">Ciemny</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Left / Top: Connection & Query -->
+    <div class="col-main">
+      <!-- Connection Panel -->
+      <section class="card">
+        <div class="card-header">
+          <h2 data-i18n="secConnection">Połączenie (Web Serial)</h2>
+          <span class="status-pill disconnected" id="connStatus" data-i18n="statusDisconnected">Rozłączono</span>
+        </div>
+        <div class="grid-form">
+          <label>
+            <span data-i18n="lblBaud">Prędkość (Baud)</span>
+            <select id="baudRate">
+              <option value="1200">1200</option>
+              <option value="2400">2400</option>
+              <option value="4800">4800</option>
+              <option value="9600" selected>9600</option>
+              <option value="19200">19200</option>
+              <option value="38400">38400</option>
+              <option value="57600">57600</option>
+              <option value="115200">115200</option>
+              <option value="custom" data-i18n="optCustom">Własna...</option>
+            </select>
+          </label>
+          <label id="customBaudWrap" class="hidden">
+            <span data-i18n="lblCustomBaud">Własny baud</span>
+            <input type="number" id="customBaud" min="300" max="921600" value="9600">
+          </label>
+          <label>
+            <span data-i18n="lblParity">Parzystość</span>
+            <select id="parity">
+              <option value="none" selected>None (8N1)</option>
+              <option value="even">Even (8E1)</option>
+              <option value="odd">Odd (8O1)</option>
+            </select>
+          </label>
+          <label>
+            <span data-i18n="lblStopBits">Bity stopu</span>
+            <select id="stopBits">
+              <option value="1" selected>1</option>
+              <option value="2">2</option>
+            </select>
+          </label>
+          <label>
+            <span data-i18n="lblTimeout">Timeout (ms)</span>
+            <input type="number" id="timeoutMs" min="50" max="5000" step="10" value="300">
+          </label>
+          <label>
+            <span data-i18n="lblFrameGap">Przerwa ramki (ms)</span>
+            <input type="number" id="frameGapMs" min="2" max="500" step="1" value="15" title="Silence timeout for end-of-frame">
+          </label>
+        </div>
+
+        <div class="row-actions">
+          <div class="checkbox-group">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="chkRts"> RTS
+            </label>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="chkDtr"> DTR
+            </label>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" id="btnConnect" data-i18n="btnConnect">Połącz port</button>
+            <button type="button" class="btn btn-danger" id="btnDisconnect" disabled data-i18n="btnDisconnect">Rozłącz</button>
+          </div>
+        </div>
+        <p class="hint hidden" id="webSerialWarn" data-i18n="warnNoWebSerial">
+          Ta przeglądarka nie obsługuje Web Serial API. Użyj Chrome lub Edge (HTTPS lub localhost).
+        </p>
+      </section>
+
+      <!-- Tabs: Query / RAW / Scanner / Presets -->
+      <section class="card">
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab active" data-tab="tabQuery" data-i18n="tabQuery">Zapytanie RTU</button>
+          <button type="button" class="tab" data-tab="tabRaw" data-i18n="tabRaw">Tryb RAW (HEX)</button>
+          <button type="button" class="tab" data-tab="tabScan" data-i18n="tabScan">Skaner Slave ID</button>
+          <button type="button" class="tab" data-tab="tabPresets" data-i18n="tabPresets">Presety</button>
+        </div>
+
+        <!-- TAB: Standard Query -->
+        <div class="tab-panel active" id="tabQuery">
+          <div class="grid-form">
+            <label>
+              <span data-i18n="lblSlaveId">Slave ID (0 = broadcast)</span>
+              <input type="number" id="slaveId" min="0" max="247" value="1">
+            </label>
+            <label class="span-2">
+              <span data-i18n="lblFunction">Funkcja (FC)</span>
+              <select id="funcCode">
+                <option value="1">FC01 — Read Coils (0x01)</option>
+                <option value="2">FC02 — Read Discrete Inputs (0x02)</option>
+                <option value="3" selected>FC03 — Read Holding Registers (0x03)</option>
+                <option value="4">FC04 — Read Input Registers (0x04)</option>
+                <option value="5">FC05 — Write Single Coil (0x05)</option>
+                <option value="6">FC06 — Write Single Register (0x06)</option>
+                <option value="15">FC15 — Write Multiple Coils (0x0F)</option>
+                <option value="16">FC16 — Write Multiple Registers (0x10)</option>
+              </select>
+            </label>
+            <label>
+              <span data-i18n="lblAddrMode">Adresowanie</span>
+              <select id="addrMode">
+                <option value="0" selected data-i18n="optAddr0">0-based (PDU)</option>
+                <option value="1" data-i18n="optAddr1">1-based (+1)</option>
+              </select>
+            </label>
+            <label>
+              <span data-i18n="lblStartAddr">Adres początkowy</span>
+              <input type="number" id="startAddr" min="0" max="65536" value="0">
+            </label>
+            <label id="qtyWrap">
+              <span data-i18n="lblQty">Ilość</span>
+              <input type="number" id="qty" min="1" max="125" value="4">
+            </label>
+          </div>
+
+          <div id="writeWrap" class="write-box hidden">
+            <label class="full-width">
+              <span id="lblWriteData" data-i18n="lblWriteValue">Wartość do zapisu</span>
+              <input type="text" id="writeData" placeholder="np. 1234 lub 0x04D2 (dla FC16: po przecinku)">
+            </label>
+            <small class="hint" id="writeHint"></small>
+          </div>
+
+          <p class="hint broadcast-note hidden" id="broadcastNote" data-i18n="noteBroadcast">
+            Adres 0 (Broadcast): dozwolony tylko dla funkcji zapisu (FC05, FC06, FC15, FC16). Urządzenia nie odsyłają odpowiedzi.
+          </p>
+
+          <div class="row-actions">
+            <div class="inline-poll">
+              <label class="checkbox-inline">
+                <input type="checkbox" id="chkPoll"> <span data-i18n="lblPolling">Polling co</span>
+              </label>
+              <input type="number" id="pollInterval" min="50" max="60000" step="50" value="1000" class="input-sm">
+              <span>ms</span>
+            </div>
+            <div class="btn-group">
+              <button type="button" class="btn" id="btnSavePreset" data-i18n="btnSavePreset">Zapisz preset</button>
+              <button type="button" class="btn btn-primary" id="btnSend" disabled data-i18n="btnSend">Wyślij</button>
+              <button type="button" class="btn btn-danger hidden" id="btnStopPoll" data-i18n="btnStop">Stop</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB: RAW HEX -->
+        <div class="tab-panel" id="tabRaw">
+          <label class="full-width">
+            <span data-i18n="lblRawHex">Ramka HEX (bajty oddzielone spacją)</span>
+            <textarea id="rawHex" rows="3" placeholder="01 03 00 00 00 04"></textarea>
+          </label>
+          <div class="row-actions">
+            <div class="checkbox-group">
+              <label class="checkbox-inline">
+                <input type="checkbox" id="rawAutoCrc" checked>
+                <span data-i18n="lblAutoCrc">Automatycznie dopisz CRC-16/Modbus</span>
+              </label>
+              <label class="checkbox-inline">
+                <input type="checkbox" id="rawNoReply">
+                <span data-i18n="lblNoReply">Nie oczekuj odpowiedzi (broadcast)</span>
+              </label>
+            </div>
+            <button type="button" class="btn btn-primary" id="btnSendRaw" disabled data-i18n="btnSendRaw">Wyślij RAW</button>
+          </div>
+        </div>
+
+        <!-- TAB: Scanner -->
+        <div class="tab-panel" id="tabScan">
+          <div class="grid-form">
+            <label>
+              <span data-i18n="lblScanFrom">Od ID</span>
+              <input type="number" id="scanFrom" min="1" max="247" value="1">
+            </label>
+            <label>
+              <span data-i18n="lblScanTo">Do ID</span>
+              <input type="number" id="scanTo" min="1" max="247" value="32">
+            </label>
+            <label>
+              <span data-i18n="lblScanFc">Funkcja testowa</span>
+              <select id="scanFc">
+                <option value="3" selected>FC03 (Holding Reg)</option>
+                <option value="4">FC04 (Input Reg)</option>
+                <option value="1">FC01 (Coils)</option>
+                <option value="2">FC02 (Discrete In)</option>
+              </select>
+            </label>
+            <label>
+              <span data-i18n="lblScanAddr">Adres rejestru</span>
+              <input type="number" id="scanAddr" min="0" max="65535" value="0">
+            </label>
+            <label>
+              <span data-i18n="lblScanTimeout">Timeout / ID (ms)</span>
+              <input type="number" id="scanTimeout" min="50" max="2000" step="10" value="120">
+            </label>
+          </div>
+          <div class="row-actions">
+            <div class="scan-progress-wrap">
+              <progress id="scanProgress" value="0" max="100"></progress>
+              <span id="scanStatusText" class="muted">—</span>
+            </div>
+            <div class="btn-group">
+              <button type="button" class="btn btn-primary" id="btnScanStart" disabled data-i18n="btnScanStart">Skanuj</button>
+              <button type="button" class="btn btn-danger" id="btnScanStop" disabled data-i18n="btnStop">Stop</button>
+            </div>
+          </div>
+          <div class="table-wrap scan-results-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th data-i18n="thStatus">Status</th>
+                  <th data-i18n="thResponse">Odpowiedź (HEX)</th>
+                  <th data-i18n="thAction">Akcja</th>
+                </tr>
+              </thead>
+              <tbody id="scanResults">
+                <tr><td colspan="4" class="empty-row" data-i18n="emptyScan">Brak wyników skanowania</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TAB: Presets -->
+        <div class="tab-panel" id="tabPresets">
+          <div class="row-actions presets-top">
+            <span class="muted" data-i18n="presetsHint">Presety zapisywane lokalnie w przeglądarce (localStorage).</span>
+            <div class="btn-group">
+              <button type="button" class="btn" id="btnExportPresets" data-i18n="btnExportJson">Eksport JSON</button>
+              <button type="button" class="btn" id="btnImportPresets" data-i18n="btnImportJson">Import JSON</button>
+              <input type="file" id="importPresetsFile" accept=".json,application/json" class="hidden">
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th data-i18n="thName">Nazwa</th>
+                  <th>ID</th>
+                  <th>FC</th>
+                  <th data-i18n="thAddr">Adres</th>
+                  <th data-i18n="thQtyVal">Ilość / Dane</th>
+                  <th data-i18n="thAction">Akcja</th>
+                </tr>
+              </thead>
+              <tbody id="presetsBody">
+                <tr><td colspan="6" class="empty-row" data-i18n="emptyPresets">Brak zapisanych presetów</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Results Table -->
+      <section class="card">
+        <div class="card-header">
+          <h2 data-i18n="secResults">Wyniki odczytu</h2>
+          <div class="result-controls">
+            <label class="inline-label">
+              <span data-i18n="lblByteOrder">Kolejność 32-bit</span>
+              <select id="byteOrder">
+                <option value="ABCD" selected>ABCD (Big-Endian)</option>
+                <option value="CDAB">CDAB (Word swap)</option>
+                <option value="BADC">BADC (Byte swap)</option>
+                <option value="DCBA">DCBA (Little-Endian)</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead id="resultsHead">
+              <tr>
+                <th data-i18n="thAddr">Adres</th>
+                <th>UINT16</th>
+                <th>INT16</th>
+                <th>HEX</th>
+                <th>BIN</th>
+                <th>UINT32</th>
+                <th>INT32</th>
+                <th>FLOAT32</th>
+              </tr>
+            </thead>
+            <tbody id="resultsBody">
+              <tr><td colspan="8" class="empty-row" data-i18n="emptyResults">Brak danych</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- Right / Bottom: Stats & Log -->
+    <div class="col-side">
+      <section class="card">
+        <div class="card-header">
+          <h2 data-i18n="secStats">Statystyki</h2>
+          <button type="button" class="btn btn-sm" id="btnResetStats" data-i18n="btnReset">Zeruj</button>
+        </div>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="stat-label">TX</span>
+            <span class="stat-value" id="statTx">0</span>
+          </div>
+          <div class="stat-box ok">
+            <span class="stat-label">RX OK</span>
+            <span class="stat-value" id="statRx">0</span>
+          </div>
+          <div class="stat-box warn">
+            <span class="stat-label">CRC ERR</span>
+            <span class="stat-value" id="statCrc">0</span>
+          </div>
+          <div class="stat-box err">
+            <span class="stat-label">TIMEOUT</span>
+            <span class="stat-value" id="statTimeout">0</span>
+          </div>
+          <div class="stat-box exc">
+            <span class="stat-label">EXC</span>
+            <span class="stat-value" id="statExc">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">BCAST</span>
+            <span class="stat-value" id="statBcast">0</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card log-card">
+        <div class="card-header">
+          <h2 data-i18n="secLog">Log ramek TX / RX</h2>
+          <div class="btn-group">
+            <button type="button" class="btn btn-sm" id="btnExportTxt">.TXT</button>
+            <button type="button" class="btn btn-sm" id="btnExportCsv">.CSV</button>
+            <button type="button" class="btn btn-sm" id="btnClearLog" data-i18n="btnClear">Wyczyść</button>
+          </div>
+        </div>
+        <div class="log-view" id="logView"></div>
+      </section>
+    </div>
+  </main>
+
+  <script src="modbus.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
