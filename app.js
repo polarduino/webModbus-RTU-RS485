@@ -1,10 +1,10 @@
 /**
- * WebModbus Tester v1.0.0 — UI & Web Serial controller
+ * WebModbus Tester v1.0.1 — UI & Web Serial controller
  */
 (function () {
   'use strict';
 
-  const APP_VERSION = 'v1.0.0';
+  const APP_VERSION = 'v1.0.1';
   const PRESETS_KEY = 'webmodbus_presets_v1';
   const PREFS_KEY = 'webmodbus_prefs_v1';
 
@@ -24,6 +24,7 @@
       lblStopBits: 'Bity stopu',
       lblTimeout: 'Timeout (ms)',
       lblFrameGap: 'Przerwa ramki (ms)',
+      titleFrameGap: 'Czas ciszy końca ramki: 25 ms stały bufor Windows/USB + t3.5',
       btnConnect: 'Połącz port',
       btnDisconnect: 'Rozłącz',
       warnNoWebSerial: 'Ta przeglądarka nie obsługuje Web Serial API. Użyj Chrome lub Edge (HTTPS lub localhost).',
@@ -34,11 +35,13 @@
       lblSlaveId: 'Slave ID (0 = broadcast)',
       lblFunction: 'Funkcja (FC)',
       lblAddrMode: 'Adresowanie',
-      optAddr0: '0-based (PDU)',
-      optAddr1: '1-based (+1)',
+      optAddr0: '0-based (PDU: 0–65535)',
+      optAddr1: '1-based (1–65536 → PDU-1)',
+      optAddrModicon: 'Modicon (auto: 40001…)',
       lblStartAddr: 'Adres początkowy',
       lblQty: 'Ilość',
       lblWriteValue: 'Wartość do zapisu',
+      phWriteData: 'np. 1234 lub 0x04D2 (dla FC16: po przecinku)',
       noteBroadcast: 'Adres 0 (Broadcast): dozwolony tylko dla funkcji zapisu (FC05, FC06, FC15, FC16). Urządzenia nie odsyłają odpowiedzi.',
       lblPolling: 'Polling co',
       btnSavePreset: 'Zapisz preset',
@@ -57,6 +60,8 @@
       thStatus: 'Status',
       thResponse: 'Odpowiedź (HEX)',
       thAction: 'Akcja',
+      thRange: 'Zakres',
+      thState: 'Stan',
       emptyScan: 'Brak wyników skanowania',
       presetsHint: 'Presety zapisywane lokalnie w przeglądarce (localStorage).',
       btnExportJson: 'Eksport JSON',
@@ -68,12 +73,14 @@
       secResults: 'Wyniki odczytu',
       lblByteOrder: 'Kolejność 32-bit',
       emptyResults: 'Brak danych',
+      needTwoRegs: 'Za mało rejestrów do złożenia wartości 32-bit (wymagane min. 2)',
+      incompletePair: 'Niepełna para (brak drugiego rejestru)',
       secStats: 'Statystyki',
       btnReset: 'Zeruj',
       secLog: 'Log ramek TX / RX',
       btnClear: 'Wyczyść',
       hintFc5: 'Wpisz 1/0, true/false lub on/off',
-      hintFc6: 'Pojedyncza liczba (np. 1234 lub 0x04D2)',
+      hintFc6: 'Pojedyncza liczba całkowita (np. 1234, -10 lub 0x04D2)',
       hintFc15: 'Lista bitów oddzielona przecinkiem lub spacją (np. 1,0,1,1)',
       hintFc16: 'Lista rejestrów 16-bit oddzielona przecinkiem lub spacją (np. 100, 0x00FF, 512)',
       promptPresetName: 'Nazwa presetu:',
@@ -84,7 +91,27 @@
       msgPortClosed: 'Port szeregowy zamknięty',
       msgScanDone: 'Skanowanie zakończone. Znaleziono:',
       msgScanStopped: 'Skanowanie zatrzymane.',
-      msgScanBusy: 'Zatrzymaj polling przed skanowaniem.'
+      msgScanBusy: 'Zatrzymaj polling przed skanowaniem.',
+      msgScanTimeoutWarn: 'Uwaga: Timeout/ID skanera jest <= przerwy ramki (frameGap). Zwiększ Timeout/ID.',
+      errSlaveId: 'Slave ID musi być w zakresie 0–247.',
+      errScanRange: 'Zakres skanera musi być w przedziale 1–247 (Od ID <= Do ID).',
+      errRawShort: 'Ramka RAW jest za krótka (min. 2 bajty).',
+      errFrameShort: 'Ramka za krótka',
+      errHexOdd: 'Nieparzysta liczba znaków HEX.',
+      errInvalidQty: 'Nieprawidłowa ilość (dozwolony zakres: {detail}).',
+      errInvalidFc5: 'Nieprawidłowa wartość FC05 (użyj 1/0, true/false, on/off).',
+      errInvalidFc6: 'Nieprawidłowa wartość FC06 (-32768..65535 lub HEX/BIN).',
+      errEmptyBits: 'Brak wartości bitów dla FC15.',
+      errInvalidBitToken: 'Nieprawidłowy bit dla FC15: {detail}',
+      errEmptyRegs: 'Brak wartości rejestrów dla FC16.',
+      errInvalidRegToken: 'Nieprawidłowa wartość rejestru FC16: {detail}',
+      errUnsupportedFc: 'Nieobsługiwana funkcja: FC{detail}',
+      errAddrNotInt: 'Adres musi być liczbą całkowitą.',
+      errAddr0Range: '0-based: dozwolony zakres 0–65535.',
+      errAddr1Range: '1-based: dozwolony zakres 1–65536 (brak adresu 0).',
+      errModiconInvalid: 'Modicon: nieprawidłowy adres (użyj 40001–49999 / 30001–39999 / 10001–19999 / 1–65536).',
+      warnModiconMismatch: 'Prefiks {addr} nie pasuje do FC{fc} (oczekiwano {expected}) → wysłano PDU {pdu} (0x{pduHex}).',
+      errImportJson: 'Błąd importu JSON: {detail}'
     },
     en: {
       appTitle: 'WebModbus Tester',
@@ -101,6 +128,7 @@
       lblStopBits: 'Stop Bits',
       lblTimeout: 'Timeout (ms)',
       lblFrameGap: 'Frame Gap (ms)',
+      titleFrameGap: 'End-of-frame silence: 25 ms fixed Windows/USB buffer + t3.5',
       btnConnect: 'Connect Port',
       btnDisconnect: 'Disconnect',
       warnNoWebSerial: 'This browser does not support Web Serial API. Use Chrome or Edge (HTTPS or localhost).',
@@ -111,11 +139,13 @@
       lblSlaveId: 'Slave ID (0 = broadcast)',
       lblFunction: 'Function (FC)',
       lblAddrMode: 'Addressing',
-      optAddr0: '0-based (PDU)',
-      optAddr1: '1-based (+1)',
+      optAddr0: '0-based (PDU: 0–65535)',
+      optAddr1: '1-based (1–65536 → PDU-1)',
+      optAddrModicon: 'Modicon (auto: 40001…)',
       lblStartAddr: 'Start Address',
       lblQty: 'Quantity',
       lblWriteValue: 'Write Value',
+      phWriteData: 'e.g. 1234 or 0x04D2 (FC16: comma-separated)',
       noteBroadcast: 'Address 0 (Broadcast): allowed only for write functions (FC05, FC06, FC15, FC16). Devices do not reply.',
       lblPolling: 'Poll every',
       btnSavePreset: 'Save Preset',
@@ -134,6 +164,8 @@
       thStatus: 'Status',
       thResponse: 'Response (HEX)',
       thAction: 'Action',
+      thRange: 'Range',
+      thState: 'State',
       emptyScan: 'No scan results yet',
       presetsHint: 'Presets are stored locally in browser (localStorage).',
       btnExportJson: 'Export JSON',
@@ -145,12 +177,14 @@
       secResults: 'Read Results',
       lblByteOrder: '32-bit Byte Order',
       emptyResults: 'No data',
+      needTwoRegs: 'Not enough registers for a 32-bit value (minimum 2 required)',
+      incompletePair: 'Incomplete pair (missing second register)',
       secStats: 'Statistics',
       btnReset: 'Reset',
       secLog: 'TX / RX Frame Log',
       btnClear: 'Clear',
       hintFc5: 'Enter 1/0, true/false or on/off',
-      hintFc6: 'Single value (e.g. 1234 or 0x04D2)',
+      hintFc6: 'Single integer (e.g. 1234, -10 or 0x04D2)',
       hintFc15: 'Comma or space-separated bits (e.g. 1,0,1,1)',
       hintFc16: 'Comma or space-separated 16-bit regs (e.g. 100, 0x00FF, 512)',
       promptPresetName: 'Preset name:',
@@ -161,23 +195,45 @@
       msgPortClosed: 'Serial port closed',
       msgScanDone: 'Scan complete. Found:',
       msgScanStopped: 'Scan stopped.',
-      msgScanBusy: 'Stop polling before scanning.'
+      msgScanBusy: 'Stop polling before scanning.',
+      msgScanTimeoutWarn: 'Warning: Scanner Timeout/ID is <= frame gap. Consider increasing Timeout/ID.',
+      errSlaveId: 'Slave ID must be between 0 and 247.',
+      errScanRange: 'Scanner ID range must be within 1–247 (From ID <= To ID).',
+      errRawShort: 'RAW frame is too short (min. 2 bytes).',
+      errFrameShort: 'Frame too short',
+      errHexOdd: 'Odd number of HEX characters.',
+      errInvalidQty: 'Invalid quantity (allowed range: {detail}).',
+      errInvalidFc5: 'Invalid FC05 value (use 1/0, true/false, on/off).',
+      errInvalidFc6: 'Invalid FC06 value (-32768..65535 or HEX/BIN).',
+      errEmptyBits: 'No bit values provided for FC15.',
+      errInvalidBitToken: 'Invalid FC15 bit value: {detail}',
+      errEmptyRegs: 'No register values provided for FC16.',
+      errInvalidRegToken: 'Invalid FC16 register value: {detail}',
+      errUnsupportedFc: 'Unsupported function: FC{detail}',
+      errAddrNotInt: 'Address must be an integer.',
+      errAddr0Range: '0-based: allowed range is 0–65535.',
+      errAddr1Range: '1-based: allowed range is 1–65536 (address 0 is invalid).',
+      errModiconInvalid: 'Modicon: invalid address (use 40001–49999 / 30001–39999 / 10001–19999 / 1–65536).',
+      warnModiconMismatch: 'Prefix {addr} does not match FC{fc} (expected {expected}) → sending PDU {pdu} (0x{pduHex}).',
+      errImportJson: 'JSON import error: {detail}'
     }
   };
 
   const state = {
     lang: 'pl',
     theme: 'auto',
+    resultView: '16',
     port: null,
     reader: null,
     readLoopActive: false,
-    rxChunks: [],
     rxWaiter: null,
     busy: false,
     pollTimer: null,
     scanActive: false,
+    scanState: { status: 'idle', found: 0 },
     lastParsed: null,
-    lastStartAddr: 0,
+    lastWireAddr: 0,
+    lastFc: 3,
     stats: { tx: 0, rx: 0, crc: 0, timeout: 0, exc: 0, bcast: 0 },
     logs: [],
     presets: []
@@ -185,8 +241,33 @@
 
   const $ = (id) => document.getElementById(id);
 
-  function t(key) {
-    return (I18N[state.lang] && I18N[state.lang][key]) || key;
+  function t(key, params) {
+    let text = (I18N[state.lang] && I18N[state.lang][key]) || key;
+    if (params) {
+      for (const [k, v] of Object.entries(params)) {
+        text = text.replace(`{${k}}`, String(v));
+      }
+    }
+    return text;
+  }
+
+  function localizeError(err) {
+    if (!err) return 'Unknown error';
+    const map = {
+      HEX_ODD: 'errHexOdd',
+      INVALID_QTY: 'errInvalidQty',
+      INVALID_FC5: 'errInvalidFc5',
+      INVALID_FC6: 'errInvalidFc6',
+      EMPTY_BITS: 'errEmptyBits',
+      INVALID_BIT_TOKEN: 'errInvalidBitToken',
+      EMPTY_REGS: 'errEmptyRegs',
+      INVALID_REG_TOKEN: 'errInvalidRegToken',
+      UNSUPPORTED_FC: 'errUnsupportedFc'
+    };
+    if (err.code && map[err.code]) {
+      return t(map[err.code], { detail: err.detail ?? '' });
+    }
+    return String(err.message || err);
   }
 
   function applyI18n() {
@@ -194,10 +275,32 @@
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       el.textContent = t(el.dataset.i18n);
     });
+    document.querySelectorAll('[data-i18n-title]').forEach((el) => {
+      el.title = t(el.dataset.i18nTitle);
+    });
+    document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+      el.placeholder = t(el.dataset.i18nPlaceholder);
+    });
     document.querySelectorAll('[data-lang]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.lang === state.lang);
     });
+
+    const pill = $('connStatus');
+    pill.textContent = t(state.port ? 'statusConnected' : 'statusDisconnected');
+
+    if (state.scanState.status === 'done') {
+      $('scanStatusText').textContent = `${t('msgScanDone')} ${state.scanState.found}`;
+    } else if (state.scanState.status === 'stopped') {
+      $('scanStatusText').textContent = t('msgScanStopped');
+    }
+
+    $('scanResults').querySelectorAll('[data-use-id]').forEach((btn) => {
+      btn.textContent = t('msgUse');
+    });
+
     updateFcUI();
+    updateAddressPreviews();
+    renderResults();
     renderPresets();
   }
 
@@ -208,6 +311,14 @@
       btn.classList.toggle('active', btn.dataset.themeSet === theme);
     });
     savePrefs();
+  }
+
+  function applyResultView(view) {
+    state.resultView = view === '32' ? '32' : '16';
+    document.querySelectorAll('[data-view-set]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.viewSet === state.resultView);
+    });
+    renderResults();
   }
 
   function loadPrefs() {
@@ -282,6 +393,47 @@
     }
   }
 
+  function updateAddrInputBounds() {
+    const mode = $('addrMode').value;
+    let min = '0';
+    let max = '65535';
+    if (mode === '1') {
+      min = '1';
+      max = '65536';
+    } else if (mode === 'modicon') {
+      min = '1';
+      max = '465536';
+    }
+    $('startAddr').min = min;
+    $('startAddr').max = max;
+    $('scanAddr').min = min;
+    $('scanAddr').max = max;
+  }
+
+  function renderSingleAddrPreview(el, rawVal, mode, fc) {
+    const res = ModbusRTU.resolveAddress(rawVal, mode, fc);
+    el.classList.remove('ok', 'warn', 'err');
+    if (!res.ok) {
+      el.classList.add('err');
+      el.textContent = t(res.errorKey);
+    } else if (res.warningKey) {
+      el.classList.add('warn');
+      el.textContent = `PDU: ${res.wireAddr} (0x${ModbusRTU.hex4(res.wireAddr)}) ⚠`;
+      el.title = t(res.warningKey, res.warningParams);
+    } else {
+      el.classList.add('ok');
+      el.textContent = `PDU: ${res.wireAddr} (0x${ModbusRTU.hex4(res.wireAddr)})`;
+      el.title = '';
+    }
+  }
+
+  function updateAddressPreviews() {
+    updateAddrInputBounds();
+    const mode = $('addrMode').value;
+    renderSingleAddrPreview($('addrPreview'), $('startAddr').value, mode, Number($('funcCode').value));
+    renderSingleAddrPreview($('scanAddrPreview'), $('scanAddr').value, mode, Number($('scanFc').value));
+  }
+
   function updateFcUI() {
     const fc = Number($('funcCode').value);
     const slaveId = Number($('slaveId').value);
@@ -317,12 +469,23 @@
     return Number(v);
   }
 
+  function updateRecommendedFrameGap(applyToInput) {
+    const rec = ModbusRTU.calcRecommendedFrameGapMs(getBaudRate());
+    $('frameGapAutoHint').textContent = `auto: ${rec} ms`;
+    if (applyToInput) {
+      $('frameGapMs').value = String(rec);
+    }
+  }
+
   function getTimeoutMs() {
     return Math.min(5000, Math.max(50, Number($('timeoutMs').value) || 300));
   }
 
   function getFrameGapMs() {
-    return Math.min(500, Math.max(2, Number($('frameGapMs').value) || 15));
+    const fallback = ModbusRTU.calcRecommendedFrameGapMs(getBaudRate());
+    const val = Number($('frameGapMs').value);
+    if (!Number.isFinite(val) || val < 2) return fallback;
+    return Math.min(500, Math.round(val));
   }
 
   async function applySignals() {
@@ -349,7 +512,7 @@
       state.port = port;
       await applySignals();
       setConnectedUI(true);
-      addLog('INFO', `${t('msgPortOpened')} (${getBaudRate()} 8${$('parity').value[0].toUpperCase()}${$('stopBits').value})`, 'info');
+      addLog('INFO', `${t('msgPortOpened')} (${getBaudRate()} 8${$('parity').value[0].toUpperCase()}${$('stopBits').value}, gap ${getFrameGapMs()} ms)`, 'info');
       startReadLoop();
     } catch (err) {
       addLog('ERR', String(err.message || err), 'err');
@@ -470,23 +633,17 @@
     return await rxPromise;
   }
 
-  function getWireAddress(userAddr) {
-    const mode = Number($('addrMode').value);
-    if (mode === 1) return Math.max(0, userAddr - 1);
-    return Math.max(0, userAddr);
-  }
-
   async function sendQueryOnce() {
     if (!state.port || state.busy) return;
     const slaveId = Number($('slaveId').value);
     const fc = Number($('funcCode').value);
-    const userAddr = Number($('startAddr').value);
-    const address = getWireAddress(userAddr);
+    const addrMode = $('addrMode').value;
+    const userAddr = $('startAddr').value;
     const qty = Number($('qty').value);
     const writeValue = $('writeData').value;
 
-    if (slaveId < 0 || slaveId > 247) {
-      addLog('ERR', 'Slave ID must be 0–247', 'err');
+    if (!Number.isInteger(slaveId) || slaveId < 0 || slaveId > 247) {
+      addLog('ERR', t('errSlaveId'), 'err');
       return;
     }
     if (slaveId === 0 && !ModbusRTU.isWriteFunction(fc)) {
@@ -494,11 +651,21 @@
       return;
     }
 
+    const addrRes = ModbusRTU.resolveAddress(userAddr, addrMode, fc);
+    if (!addrRes.ok) {
+      addLog('ERR', t(addrRes.errorKey), 'err');
+      return;
+    }
+    if (addrRes.warningKey) {
+      addLog('WARN', t(addrRes.warningKey, addrRes.warningParams), 'warn');
+    }
+
+    const address = addrRes.wireAddr;
     let frame;
     try {
       frame = ModbusRTU.buildRequestFrame({ slaveId, fc, address, qty, writeValue });
     } catch (err) {
-      addLog('ERR', String(err.message || err), 'err');
+      addLog('ERR', localizeError(err), 'err');
       return;
     }
 
@@ -508,7 +675,8 @@
     if (isBroadcast) state.stats.bcast++;
     updateStatsUI();
 
-    addLog('TX', `${ModbusRTU.bytesToHex(frame)}${isBroadcast ? ' [BROADCAST]' : ''}`, 'tx');
+    const pduTag = `[PDU 0x${ModbusRTU.hex4(address)}]`;
+    addLog('TX', `${ModbusRTU.bytesToHex(frame)}  ${pduTag}${isBroadcast ? ' [BROADCAST]' : ''}`, 'tx');
 
     try {
       const rx = await transceive(frame, getTimeoutMs(), getFrameGapMs(), !isBroadcast);
@@ -531,7 +699,7 @@
           addLog('EXC', `${ModbusRTU.bytesToHex(rx)}  [${parsed.message}]`, 'exc');
         } else {
           state.stats.crc++;
-          addLog('ERR', `${ModbusRTU.bytesToHex(rx)}  [${parsed.message}]`, 'err');
+          addLog('ERR', `${ModbusRTU.bytesToHex(rx)}  [${t('errFrameShort')}]`, 'err');
         }
         updateStatsUI();
         return;
@@ -543,11 +711,12 @@
 
       if (parsed.type === 'regs' || parsed.type === 'bits') {
         state.lastParsed = parsed;
-        state.lastStartAddr = userAddr;
+        state.lastWireAddr = address;
+        state.lastFc = fc;
         renderResults();
       }
     } catch (err) {
-      addLog('ERR', String(err.message || err), 'err');
+      addLog('ERR', localizeError(err), 'err');
     } finally {
       state.busy = false;
     }
@@ -559,11 +728,11 @@
     try {
       bytes = ModbusRTU.hexToBytes($('rawHex').value);
     } catch (err) {
-      addLog('ERR', String(err.message || err), 'err');
+      addLog('ERR', localizeError(err), 'err');
       return;
     }
     if (bytes.length < 2) {
-      addLog('ERR', 'RAW frame too short', 'err');
+      addLog('ERR', t('errRawShort'), 'err');
       return;
     }
     const frame = $('rawAutoCrc').checked ? ModbusRTU.appendCrc(bytes) : bytes;
@@ -584,8 +753,7 @@
         addLog('ERR', 'TIMEOUT', 'err');
         return;
       }
-      const crcOk = ModbusRTU.verifyCrc(rx);
-      if (!crcOk) {
+      if (!ModbusRTU.verifyCrc(rx)) {
         state.stats.crc++;
         updateStatsUI();
         addLog('ERR', `${ModbusRTU.bytesToHex(rx)}  [CRC ERR]`, 'warn');
@@ -595,7 +763,7 @@
       updateStatsUI();
       addLog('RX', `${ModbusRTU.bytesToHex(rx)}  [CRC OK]`, 'rx');
     } catch (err) {
-      addLog('ERR', String(err.message || err), 'err');
+      addLog('ERR', localizeError(err), 'err');
     } finally {
       state.busy = false;
     }
@@ -604,63 +772,129 @@
   function renderResults() {
     const head = $('resultsHead');
     const body = $('resultsBody');
+    const viewSwitch = $('viewSwitch');
+    const byteOrderWrap = $('byteOrderWrap');
     const parsed = state.lastParsed;
+    const mode = $('addrMode').value;
+
     if (!parsed) {
-      body.innerHTML = `<tr><td colspan="8" class="empty-row">${t('emptyResults')}</td></tr>`;
+      viewSwitch.classList.remove('hidden');
+      byteOrderWrap.classList.toggle('hidden', state.resultView !== '32');
+      if (state.resultView === '32') {
+        const order = $('byteOrder').value;
+        head.innerHTML = `<tr><th>${t('thRange')}</th><th>HEX (32-bit)</th><th>UINT32 (${order})</th><th>INT32 (${order})</th><th>FLOAT32 (${order})</th></tr>`;
+      } else {
+        head.innerHTML = `<tr><th>${t('thAddr')}</th><th>UINT16</th><th>INT16</th><th>HEX</th><th>BIN</th></tr>`;
+      }
+      body.innerHTML = `<tr><td colspan="5" class="empty-row">${t('emptyResults')}</td></tr>`;
       return;
     }
 
     if (parsed.type === 'bits') {
-      head.innerHTML = `<tr><th>${t('thAddr')}</th><th>BIT</th><th>STATE</th></tr>`;
-      body.innerHTML = parsed.bits.map((b, i) => `
-        <tr>
-          <td>${state.lastStartAddr + i}</td>
-          <td>${b}</td>
-          <td>${b ? 'ON (1)' : 'OFF (0)'}</td>
-        </tr>
-      `).join('');
+      viewSwitch.classList.add('hidden');
+      byteOrderWrap.classList.add('hidden');
+      head.innerHTML = `<tr><th>${t('thAddr')}</th><th>BIT</th><th>${t('thState')}</th></tr>`;
+      body.innerHTML = parsed.bits.map((b, i) => {
+        const wAddr = state.lastWireAddr + i;
+        const label = ModbusRTU.formatDisplayAddress(wAddr, state.lastFc, mode);
+        const pdu = `0x${ModbusRTU.hex4(wAddr)}`;
+        return `
+          <tr>
+            <td title="PDU ${pdu}">${label} <span class="muted">(${pdu})</span></td>
+            <td>${b}</td>
+            <td>${b ? 'ON (1)' : 'OFF (0)'}</td>
+          </tr>
+        `;
+      }).join('');
       return;
     }
 
+    viewSwitch.classList.remove('hidden');
+    const regs = parsed.regs;
+
+    if (state.resultView === '16') {
+      byteOrderWrap.classList.add('hidden');
+      head.innerHTML = `
+        <tr>
+          <th>${t('thAddr')}</th>
+          <th>UINT16</th>
+          <th>INT16</th>
+          <th>HEX</th>
+          <th>BIN</th>
+        </tr>
+      `;
+      body.innerHTML = regs.map((u16, i) => {
+        const wAddr = state.lastWireAddr + i;
+        const label = ModbusRTU.formatDisplayAddress(wAddr, state.lastFc, mode);
+        const pdu = `0x${ModbusRTU.hex4(wAddr)}`;
+        const i16 = u16 & 0x8000 ? u16 - 0x10000 : u16;
+        const hex = '0x' + ModbusRTU.hex4(u16);
+        const bin = u16.toString(2).padStart(16, '0').replace(/(.{4})/g, '$1 ').trim();
+        return `
+          <tr>
+            <td title="PDU ${pdu}">${label} <span class="muted">(${pdu})</span></td>
+            <td>${u16}</td>
+            <td>${i16}</td>
+            <td>${hex}</td>
+            <td>${bin}</td>
+          </tr>
+        `;
+      }).join('');
+      return;
+    }
+
+    // 32-bit view: disjoint pairs (R0, R1), (R2, R3), ...
+    byteOrderWrap.classList.remove('hidden');
     const order = $('byteOrder').value;
     head.innerHTML = `
       <tr>
-        <th>${t('thAddr')}</th>
-        <th>UINT16</th>
-        <th>INT16</th>
-        <th>HEX</th>
-        <th>BIN</th>
+        <th>${t('thRange')}</th>
+        <th>HEX (32-bit)</th>
         <th>UINT32 (${order})</th>
         <th>INT32 (${order})</th>
         <th>FLOAT32 (${order})</th>
       </tr>
     `;
 
-    const regs = parsed.regs;
-    body.innerHTML = regs.map((u16, i) => {
-      const i16 = u16 & 0x8000 ? u16 - 0x10000 : u16;
-      const hex = '0x' + u16.toString(16).toUpperCase().padStart(4, '0');
-      const bin = u16.toString(2).padStart(16, '0').replace(/(.{4})/g, '$1 ').trim();
-      let u32 = '—', i32 = '—', f32 = '—';
-      if (i + 1 < regs.length) {
-        const d = ModbusRTU.decode32(u16, regs[i + 1], order);
-        u32 = d.u32;
-        i32 = d.i32;
-        f32 = Number.isFinite(d.f32) ? d.f32.toPrecision(6) : String(d.f32);
-      }
-      return `
+    if (regs.length < 2) {
+      body.innerHTML = `<tr><td colspan="5" class="empty-row">${t('needTwoRegs')}</td></tr>`;
+      return;
+    }
+
+    const rows = [];
+    for (let i = 0; i + 1 < regs.length; i += 2) {
+      const w0 = state.lastWireAddr + i;
+      const w1 = state.lastWireAddr + i + 1;
+      const l0 = ModbusRTU.formatDisplayAddress(w0, state.lastFc, mode);
+      const l1 = ModbusRTU.formatDisplayAddress(w1, state.lastFc, mode);
+      const pduRange = `0x${ModbusRTU.hex4(w0)}–0x${ModbusRTU.hex4(w1)}`;
+      const d = ModbusRTU.decode32(regs[i], regs[i + 1], order);
+      const f32 = Number.isFinite(d.f32)
+        ? (Object.is(d.f32, -0) ? '-0' : d.f32.toPrecision(6))
+        : String(d.f32);
+      rows.push(`
         <tr>
-          <td>${state.lastStartAddr + i}</td>
-          <td>${u16}</td>
-          <td>${i16}</td>
-          <td>${hex}</td>
-          <td>${bin}</td>
-          <td>${u32}</td>
-          <td>${i32}</td>
+          <td title="PDU ${pduRange}">${l0}–${l1}</td>
+          <td>${d.hex}</td>
+          <td>${d.u32}</td>
+          <td>${d.i32}</td>
           <td>${f32}</td>
         </tr>
-      `;
-    }).join('');
+      `);
+    }
+
+    if (regs.length % 2 === 1) {
+      const lastWire = state.lastWireAddr + regs.length - 1;
+      const lastLabel = ModbusRTU.formatDisplayAddress(lastWire, state.lastFc, mode);
+      rows.push(`
+        <tr class="incomplete-pair">
+          <td title="PDU 0x${ModbusRTU.hex4(lastWire)}">${lastLabel}</td>
+          <td colspan="4">${t('incompletePair')}</td>
+        </tr>
+      `);
+    }
+
+    body.innerHTML = rows.join('');
   }
 
   function startPolling() {
@@ -692,14 +926,35 @@
       addLog('WARN', t('msgScanBusy'), 'warn');
       return;
     }
-    const fromId = Math.max(1, Math.min(247, Number($('scanFrom').value) || 1));
-    const toId = Math.max(fromId, Math.min(247, Number($('scanTo').value) || 32));
+    const fromId = Number($('scanFrom').value);
+    const toId = Number($('scanTo').value);
+    if (!Number.isInteger(fromId) || !Number.isInteger(toId) || fromId < 1 || toId > 247 || fromId > toId) {
+      addLog('ERR', t('errScanRange'), 'err');
+      return;
+    }
+
     const fc = Number($('scanFc').value);
-    const address = Math.max(0, Number($('scanAddr').value) || 0);
+    const scanMode = $('addrMode').value;
+    const scanUserAddr = $('scanAddr').value;
+    const addrRes = ModbusRTU.resolveAddress(scanUserAddr, scanMode, fc);
+    if (!addrRes.ok) {
+      addLog('ERR', t(addrRes.errorKey), 'err');
+      return;
+    }
+    if (addrRes.warningKey) {
+      addLog('WARN', t(addrRes.warningKey, addrRes.warningParams), 'warn');
+    }
+
+    const address = addrRes.wireAddr;
     const scanTimeout = Math.max(50, Math.min(2000, Number($('scanTimeout').value) || 120));
     const gapMs = getFrameGapMs();
 
+    if (scanTimeout <= gapMs) {
+      addLog('WARN', t('msgScanTimeoutWarn'), 'warn');
+    }
+
     state.scanActive = true;
+    state.scanState = { status: 'running', found: 0 };
     $('btnScanStart').disabled = true;
     $('btnScanStop').disabled = false;
     $('scanResults').innerHTML = '';
@@ -739,12 +994,18 @@
             tr.querySelector('button').addEventListener('click', () => {
               $('slaveId').value = String(id);
               $('funcCode').value = String(fc);
-              $('startAddr').value = String(address);
+              $('addrMode').value = scanMode;
+              $('startAddr').value = String(scanUserAddr);
               updateFcUI();
+              updateAddressPreviews();
               switchTab('tabQuery');
             });
             $('scanResults').appendChild(tr);
-            addLog('RX', `[SCAN ID ${id}] ${ModbusRTU.bytesToHex(rx)} (${status})`, parsed.ok ? 'rx' : 'exc');
+            addLog('RX', `[SCAN ID ${id} PDU 0x${ModbusRTU.hex4(address)}] ${ModbusRTU.bytesToHex(rx)} (${status})`, parsed.ok ? 'rx' : 'exc');
+          } else {
+            state.stats.crc++;
+            updateStatsUI();
+            addLog('ERR', `[SCAN ID ${id}] ${ModbusRTU.bytesToHex(rx)} [CRC ERR]`, 'warn');
           }
         }
       } catch (_) {
@@ -755,11 +1016,12 @@
 
     const stopped = !state.scanActive;
     state.scanActive = false;
+    state.scanState = { status: stopped ? 'stopped' : 'done', found };
     $('btnScanStart').disabled = !state.port;
     $('btnScanStop').disabled = true;
     $('scanStatusText').textContent = stopped ? t('msgScanStopped') : `${t('msgScanDone')} ${found}`;
     if (found === 0) {
-      $('scanResults').innerHTML = `<tr><td colspan="4" class="empty-row">${t('emptyScan')}</td></tr>`;
+      $('scanResults').innerHTML = `<tr><td colspan="4" class="empty-row" data-i18n="emptyScan">${t('emptyScan')}</td></tr>`;
     }
   }
 
@@ -807,11 +1069,12 @@
         if (!p) return;
         $('slaveId').value = p.slaveId;
         $('funcCode').value = p.fc;
-        $('addrMode').value = p.addrMode ?? 0;
+        $('addrMode').value = String(p.addrMode ?? '0');
         $('startAddr').value = p.startAddr;
         $('qty').value = p.qty ?? 1;
         $('writeData').value = p.writeValue ?? '';
         updateFcUI();
+        updateAddressPreviews();
         switchTab('tabQuery');
       });
     });
@@ -833,7 +1096,7 @@
       name: name.trim(),
       slaveId: Number($('slaveId').value),
       fc: Number($('funcCode').value),
-      addrMode: Number($('addrMode').value),
+      addrMode: $('addrMode').value,
       startAddr: Number($('startAddr').value),
       qty: Number($('qty').value),
       writeValue: $('writeData').value
@@ -883,21 +1146,37 @@
       btn.addEventListener('click', () => applyTheme(btn.dataset.themeSet));
     });
 
+    document.querySelectorAll('[data-view-set]').forEach((btn) => {
+      btn.addEventListener('click', () => applyResultView(btn.dataset.viewSet));
+    });
+
     document.querySelectorAll('.tab').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
     $('baudRate').addEventListener('change', () => {
       $('customBaudWrap').classList.toggle('hidden', $('baudRate').value !== 'custom');
+      updateRecommendedFrameGap(true);
     });
+    $('customBaud').addEventListener('input', () => updateRecommendedFrameGap(true));
 
     $('chkRts').addEventListener('change', applySignals);
     $('chkDtr').addEventListener('change', applySignals);
     $('btnConnect').addEventListener('click', connectPort);
     $('btnDisconnect').addEventListener('click', disconnectPort);
 
-    $('funcCode').addEventListener('change', updateFcUI);
+    $('funcCode').addEventListener('change', () => {
+      updateFcUI();
+      updateAddressPreviews();
+    });
     $('slaveId').addEventListener('input', updateFcUI);
+    $('addrMode').addEventListener('change', () => {
+      updateAddressPreviews();
+      renderResults();
+    });
+    $('startAddr').addEventListener('input', updateAddressPreviews);
+    $('scanAddr').addEventListener('input', updateAddressPreviews);
+    $('scanFc').addEventListener('change', updateAddressPreviews);
     $('byteOrder').addEventListener('change', renderResults);
 
     $('btnSend').addEventListener('click', () => {
@@ -928,7 +1207,7 @@
             renderPresets();
           }
         } catch (err) {
-          addLog('ERR', `Import JSON error: ${err.message}`, 'err');
+          addLog('ERR', t('errImportJson', { detail: err.message }), 'err');
         }
       };
       reader.readAsText(file);
@@ -957,11 +1236,17 @@
         .join('\n');
       downloadFile('webmodbus-log.csv', header + rows, 'text/csv;charset=utf-8');
     });
+
+    window.addEventListener('beforeunload', () => {
+      stopPolling();
+      state.scanActive = false;
+    });
   }
 
   loadPrefs();
   loadPresets();
   bindEvents();
+  updateRecommendedFrameGap(true);
   applyTheme(state.theme);
   applyI18n();
 })();
