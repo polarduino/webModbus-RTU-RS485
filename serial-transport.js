@@ -1,5 +1,5 @@
 /**
- * WebModbus Tester v1.1.0 — Unified Serial Transport
+ * WebModbus Tester v1.1.1 — Unified Serial Transport
  * Modes:
  *   - 'com'    : Desktop PC serial / COM (Web Serial API)
  *   - 'webusb' : Android USB OTG (WebUSB API: FTDI, CH340/CH341, CP210x, PL2303, CDC-ACM)
@@ -186,6 +186,10 @@
     return 'unknown';
   }
 
+  const MAX_RX_ERRORS = 10;
+  const RX_RETRY_MS = 50;
+  const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
   // ---- Web Serial (PC COM & BT SPP) ----
 
   async function openWebSerial(opts) {
@@ -246,28 +250,41 @@
       await setSignals({ rts: opts.rts, dtr: opts.dtr });
     }
 
-    // Background read loop
+    // Background read loop. Parity/framing/overrun errors are recoverable:
+    // the port then exposes a new `readable` stream, so keep reading.
     (async () => {
-      while (active && port.readable) {
+      let errors = 0;
+      while (active && port.readable && errors < MAX_RX_ERRORS) {
         reader = port.readable.getReader();
+        let failed = false;
         try {
           while (active) {
             const { value, done } = await reader.read();
             if (done) break;
+            errors = 0;
             if (value && value.length > 0 && typeof opts.onChunk === 'function') {
               opts.onChunk(value);
             }
           }
         } catch (err) {
+          failed = true;
+          errors++;
           if (active && typeof opts.onError === 'function') {
             opts.onError(err);
           }
-          break;
         } finally {
           try { reader.releaseLock(); } catch (_) {}
           reader = null;
         }
+        if (failed && active) await delay(RX_RETRY_MS);
       }
+      if (!active) return;
+      // Reading cannot continue - do not leave the UI in "connected" state
+      if (typeof opts.onError === 'function') opts.onError(makeCodedError('RX_STOPPED'));
+      active = false;
+      closed = true;
+      try { await port.close(); } catch (_) {}
+      if (typeof opts.onDisconnect === 'function') opts.onDisconnect();
     })();
 
     const portInfo = typeof port.getInfo === 'function' ? port.getInfo() : {};
@@ -555,14 +572,17 @@
     // Background USB bulk IN read loop
     const readSize = dataTarget.epInPacketSize || 64;
     (async () => {
-      while (active && device.opened) {
+      let errors = 0;
+      while (active && device.opened && errors < MAX_RX_ERRORS) {
         try {
           const res = await device.transferIn(dataTarget.epIn, readSize);
           if (!active) break;
           if (res.status === 'stall') {
+            errors++;
             try { await device.clearHalt('in', dataTarget.epIn); } catch (_) {}
             continue;
           }
+          errors = 0;
           if (res.status === 'ok' && res.data && res.data.byteLength > 0) {
             const raw = new Uint8Array(res.data.buffer, res.data.byteOffset, res.data.byteLength);
             const payload = driver === 'ftdi'
@@ -573,12 +593,19 @@
             }
           }
         } catch (err) {
-          if (active && typeof opts.onError === 'function') {
-            opts.onError(err);
-          }
-          break;
+          if (!active) break;
+          errors++;
+          if (typeof opts.onError === 'function') opts.onError(err);
+          await delay(RX_RETRY_MS);
         }
       }
+      if (!active) return;
+      if (typeof opts.onError === 'function') opts.onError(makeCodedError('RX_STOPPED'));
+      active = false;
+      closed = true;
+      navigator.usb.removeEventListener('disconnect', onUsbDisconnect);
+      try { await device.close(); } catch (_) {}
+      if (typeof opts.onDisconnect === 'function') opts.onDisconnect();
     })();
 
     return {

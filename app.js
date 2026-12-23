@@ -1,10 +1,10 @@
 /**
- * WebModbus Tester v1.1.0 — UI & Transport controller
+ * WebModbus Tester v1.1.1 — UI & Transport controller
  */
 (function () {
   'use strict';
 
-  const APP_VERSION = 'v1.1.0';
+  const APP_VERSION = 'v1.1.1';
   const PRESETS_KEY = 'webmodbus_presets_v1';
   const PREFS_KEY = 'webmodbus_prefs_v1';
 
@@ -134,7 +134,16 @@
       errUsbBaudUnsupported: 'Nieobsługiwany baudrate dla CH340/CH341: {detail}',
       errUsbWriteStall: 'Błąd zapisu USB (STALL) — spróbuj ponownie.',
       errUsbWrite: 'Błąd zapisu USB ({detail}).',
-      errPortNotOpen: 'Port nie jest otwarty.'
+      errPortNotOpen: 'Port nie jest otwarty.',
+      errHexChar: 'Nieprawidłowy znak w HEX: {detail}',
+      errAddrOverflow: 'Zakres wykracza poza adres 65535 ({detail}).',
+      errRxStopped: 'Odczyt z portu przerwany po błędach.',
+      errMismatch: 'Odpowiedź niezgodna z zapytaniem: {detail}',
+      msgForeignFrame: 'Pominięto ramkę od innego urządzenia',
+      msgBusy: 'Port zajęty - poczekaj na koniec transmisji lub zatrzymaj skaner.',
+      errPresetInvalid: 'Uzupełnij poprawnie Slave ID, adres i ilość.',
+      errPresetsSkipped: 'Pominięto nieprawidłowe presety: {detail}',
+      errNotArray: 'oczekiwano tablicy presetów'
     },
     en: {
       appTitle: 'WebModbus Tester',
@@ -261,7 +270,16 @@
       errUsbBaudUnsupported: 'Unsupported CH340/CH341 baud rate: {detail}',
       errUsbWriteStall: 'USB write error (STALL) — please retry.',
       errUsbWrite: 'USB write error ({detail}).',
-      errPortNotOpen: 'Port is not open.'
+      errPortNotOpen: 'Port is not open.',
+      errHexChar: 'Invalid HEX character: {detail}',
+      errAddrOverflow: 'Range exceeds address 65535 ({detail}).',
+      errRxStopped: 'Port reading stopped after errors.',
+      errMismatch: 'Response does not match request: {detail}',
+      msgForeignFrame: 'Skipped a frame from another device',
+      msgBusy: 'Port busy - wait for the transfer to finish or stop the scanner.',
+      errPresetInvalid: 'Enter a valid Slave ID, address and quantity.',
+      errPresetsSkipped: 'Skipped invalid presets: {detail}',
+      errNotArray: 'expected an array of presets'
     }
   };
 
@@ -303,6 +321,9 @@
     if (!err) return 'Unknown error';
     const map = {
       HEX_ODD: 'errHexOdd',
+      HEX_CHAR: 'errHexChar',
+      ADDR_OVERFLOW: 'errAddrOverflow',
+      RX_STOPPED: 'errRxStopped',
       INVALID_QTY: 'errInvalidQty',
       INVALID_FC5: 'errInvalidFc5',
       INVALID_FC6: 'errInvalidFc6',
@@ -491,11 +512,23 @@
     view.scrollTop = view.scrollHeight;
   }
 
+  // \u0026 = ampersand; keeps the entities intact if the file is copied through HTML tools
+  const HTML_ESCAPES = {
+    '&': '\u0026amp;',
+    '<': '\u0026lt;',
+    '>': '\u0026gt;',
+    '"': '\u0026quot;',
+    "'": '\u0026#39;'
+  };
+
   function escapeHtml(s) {
-    return String(s)
-      .replace(/&/g, '&')
-      .replace(/</g, '<')
-      .replace(/>/g, '>');
+    return String(s).replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
+  }
+
+  /** Empty field must not become 0 (= broadcast). */
+  function readInt(value) {
+    const text = String(value ?? '').trim();
+    return text === '' ? NaN : Number(text);
   }
 
   function updateStatsUI() {
@@ -545,6 +578,7 @@
   function renderSingleAddrPreview(el, rawVal, mode, fc) {
     const res = ModbusRTU.resolveAddress(rawVal, mode, fc);
     el.classList.remove('ok', 'warn', 'err');
+    el.title = '';
     if (!res.ok) {
       el.classList.add('err');
       el.textContent = t(res.errorKey);
@@ -568,7 +602,7 @@
 
   function updateFcUI() {
     const fc = Number($('funcCode').value);
-    const slaveId = Number($('slaveId').value);
+    const slaveId = readInt($('slaveId').value);
     const isWrite = ModbusRTU.isWriteFunction(fc);
     const isMulti = fc === 15 || fc === 16;
 
@@ -700,55 +734,107 @@
     return out;
   }
 
-  async function transceive(frame, timeoutMs, gapMs, expectReply) {
-    if (!state.transport) throw Object.assign(new Error('Port not open'), { code: 'PORT_NOT_OPEN' });
+  /**
+   * Send a frame and collect the reply.
+   * timeoutMs limits the wait for the first byte; once data flows, the end of
+   * frame is detected by expected length or gap. expectedSlave (optional) makes
+   * late frames from other devices to be skipped.
+   */
+  async function transceive(frame, timeoutMs, gapMs, expectReply, expectedSlave) {
+    const session = state.transport;
+    if (!session) throw Object.assign(new Error('Port not open'), { code: 'PORT_NOT_OPEN' });
 
-    let rxPromise = null;
-
-    if (expectReply) {
-      rxPromise = new Promise((resolve) => {
-        const chunks = [];
-        let overallTimer = null;
-        let gapTimer = null;
-        let settled = false;
-
-        const finish = (data) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(overallTimer);
-          clearTimeout(gapTimer);
-          if (state.rxWaiter) state.rxWaiter = null;
-          resolve(data);
-        };
-
-        overallTimer = setTimeout(() => finish(concatBytes(chunks)), timeoutMs);
-
-        state.rxWaiter = {
-          resolve: finish,
-          onChunk: (chunk) => {
-            chunks.push(chunk);
-            const buf = concatBytes(chunks);
-            const expected = ModbusRTU.expectedResponseLength(buf);
-            if (expected !== null && buf.length >= expected) {
-              finish(buf.slice(0, expected));
-              return;
-            }
-            clearTimeout(gapTimer);
-            gapTimer = setTimeout(() => finish(concatBytes(chunks)), gapMs);
-          }
-        };
-      });
+    if (!expectReply) {
+      await session.write(frame);
+      return null;
     }
 
-    await state.transport.write(frame);
+    const byteMs = 11000 / getBaudRate();
+    const maxRxMs = Math.ceil(256 * byteMs) + 1000;
+    let chunks = [];
+    let firstByteTimer = null;
+    let gapTimer = null;
+    let hardTimer = null;
+    let deadline = 0;
+    let settled = false;
+    let done;
+    const rxPromise = new Promise((resolve) => { done = resolve; });
 
-    if (!expectReply) return null;
+    const clearTimers = () => {
+      clearTimeout(firstByteTimer);
+      clearTimeout(gapTimer);
+      clearTimeout(hardTimer);
+      hardTimer = null;
+    };
+
+    const waiter = {
+      resolve: (data) => {
+        if (settled) return;
+        settled = true;
+        clearTimers();
+        if (state.rxWaiter === waiter) state.rxWaiter = null;
+        done(data);
+      },
+      onChunk: (chunk) => {
+        chunks.push(chunk);
+        let buf = concatBytes(chunks);
+        clearTimers();
+
+        let expected = ModbusRTU.expectedResponseLength(buf);
+        while (expected !== null && buf.length >= expected) {
+          const candidate = buf.slice(0, expected);
+          const foreign = expectedSlave !== undefined &&
+            candidate[0] !== expectedSlave && ModbusRTU.verifyCrc(candidate);
+          if (!foreign) {
+            waiter.resolve(candidate);
+            return;
+          }
+          addLog('WARN', `${t('msgForeignFrame')}: ${ModbusRTU.bytesToHex(candidate)}`, 'warn');
+          buf = buf.slice(expected);
+          expected = ModbusRTU.expectedResponseLength(buf);
+        }
+
+        chunks = buf.length ? [buf] : [];
+        if (!buf.length) {
+          armFirstByteTimer(Math.max(0, deadline - Date.now()));
+          return;
+        }
+        gapTimer = setTimeout(() => waiter.resolve(concatBytes(chunks)), gapMs);
+        hardTimer = setTimeout(() => waiter.resolve(concatBytes(chunks)), maxRxMs);
+      }
+    };
+
+    function armFirstByteTimer(ms) {
+      clearTimeout(firstByteTimer);
+      firstByteTimer = setTimeout(() => waiter.resolve(concatBytes(chunks)), ms);
+    }
+
+    state.rxWaiter = waiter;
+    const firstByteMs = timeoutMs + Math.ceil(frame.length * byteMs);
+    deadline = Date.now() + firstByteMs;
+
+    try {
+      await session.write(frame);
+    } catch (err) {
+      waiter.resolve(new Uint8Array(0));
+      throw err;
+    }
+
+    if (!settled && chunks.length === 0) {
+      deadline = Date.now() + firstByteMs;
+      armFirstByteTimer(firstByteMs);
+    }
     return await rxPromise;
   }
 
-  async function sendQueryOnce() {
-    if (!state.transport || state.busy) return;
-    const slaveId = Number($('slaveId').value);
+  async function sendQueryOnce(fromPoll) {
+    const session = state.transport;
+    if (!session) return;
+    if (state.busy) {
+      if (fromPoll !== true) addLog('WARN', t('msgBusy'), 'warn');
+      return;
+    }
+    const slaveId = readInt($('slaveId').value);
     const fc = Number($('funcCode').value);
     const addrMode = $('addrMode').value;
     const userAddr = $('startAddr').value;
@@ -792,8 +878,8 @@
     addLog('TX', `${ModbusRTU.bytesToHex(frame)}  ${pduTag}${isBroadcast ? ' [BROADCAST]' : ''}`, 'tx');
 
     try {
-      const rx = await transceive(frame, getTimeoutMs(), getFrameGapMs(), !isBroadcast);
-      if (isBroadcast) return;
+      const rx = await transceive(frame, getTimeoutMs(), getFrameGapMs(), !isBroadcast, slaveId);
+      if (isBroadcast || state.transport !== session) return;
 
       if (!rx || rx.length === 0) {
         state.stats.timeout++;
@@ -802,7 +888,7 @@
         return;
       }
 
-      const parsed = ModbusRTU.parseResponse(rx, { fc, qty, address });
+      const parsed = ModbusRTU.parseResponse(rx, { slaveId, fc, qty, address, request: frame });
       if (!parsed.ok) {
         if (parsed.errorType === 'crc') {
           state.stats.crc++;
@@ -810,6 +896,8 @@
         } else if (parsed.errorType === 'exception') {
           state.stats.exc++;
           addLog('EXC', `${ModbusRTU.bytesToHex(rx)}  [${parsed.message}]`, 'exc');
+        } else if (parsed.errorType === 'mismatch') {
+          addLog('ERR', `${ModbusRTU.bytesToHex(rx)}  [${t('errMismatch', { detail: parsed.detail })}]`, 'err');
         } else {
           state.stats.crc++;
           addLog('ERR', `${ModbusRTU.bytesToHex(rx)}  [${t('errFrameShort')}]`, 'err');
@@ -836,7 +924,12 @@
   }
 
   async function sendRawFrame() {
-    if (!state.transport || state.busy) return;
+    const session = state.transport;
+    if (!session) return;
+    if (state.busy) {
+      addLog('WARN', t('msgBusy'), 'warn');
+      return;
+    }
     let bytes;
     try {
       bytes = ModbusRTU.hexToBytes($('rawHex').value);
@@ -859,7 +952,7 @@
 
     try {
       const rx = await transceive(frame, getTimeoutMs(), getFrameGapMs(), !noReply);
-      if (noReply) return;
+      if (noReply || state.transport !== session) return;
       if (!rx || rx.length === 0) {
         state.stats.timeout++;
         updateStatsUI();
@@ -1012,13 +1105,17 @@
 
   function startPolling() {
     stopPolling();
+    if (state.scanActive) {
+      addLog('WARN', t('msgBusy'), 'warn');
+      return;
+    }
     const interval = Math.max(50, Number($('pollInterval').value) || 1000);
     $('btnStopPoll').classList.remove('hidden');
     $('btnSend').classList.add('hidden');
 
     const tick = async () => {
       if (!state.pollTimer) return;
-      await sendQueryOnce();
+      await sendQueryOnce(true);
     };
     state.pollTimer = setInterval(tick, interval);
     tick();
@@ -1039,8 +1136,12 @@
       addLog('WARN', t('msgScanBusy'), 'warn');
       return;
     }
-    const fromId = Number($('scanFrom').value);
-    const toId = Number($('scanTo').value);
+    if (state.busy) {
+      addLog('WARN', t('msgBusy'), 'warn');
+      return;
+    }
+    const fromId = readInt($('scanFrom').value);
+    const toId = readInt($('scanTo').value);
     if (!Number.isInteger(fromId) || !Number.isInteger(toId) || fromId < 1 || toId > 247 || fromId > toId) {
       addLog('ERR', t('errScanRange'), 'err');
       return;
@@ -1066,7 +1167,15 @@
       addLog('WARN', t('msgScanTimeoutWarn'), 'warn');
     }
 
+    try {
+      ModbusRTU.buildRequestFrame({ slaveId: fromId, fc, address, qty: 1 });
+    } catch (err) {
+      addLog('ERR', localizeError(err), 'err');
+      return;
+    }
+
     state.scanActive = true;
+    state.busy = true;
     state.scanState = { status: 'running', found: 0 };
     $('btnScanStart').disabled = true;
     $('btnScanStop').disabled = false;
@@ -1082,14 +1191,13 @@
       $('scanStatusText').textContent = `ID ${id} / ${toId}`;
 
       const frame = ModbusRTU.buildRequestFrame({ slaveId: id, fc, address, qty: 1 });
-      state.busy = true;
       state.stats.tx++;
       updateStatsUI();
 
       try {
-        const rx = await transceive(frame, scanTimeout, gapMs, true);
+        const rx = await transceive(frame, scanTimeout, gapMs, true, id);
         if (rx && rx.length > 0) {
-          const parsed = ModbusRTU.parseResponse(rx, { fc, qty: 1, address });
+          const parsed = ModbusRTU.parseResponse(rx, { slaveId: id, fc, qty: 1, address, request: frame });
           if (parsed.ok || parsed.errorType === 'exception') {
             found++;
             if (parsed.ok) state.stats.rx++;
@@ -1115,17 +1223,20 @@
             });
             $('scanResults').appendChild(tr);
             addLog('RX', `[SCAN ID ${id} PDU 0x${ModbusRTU.hex4(address)}] ${ModbusRTU.bytesToHex(rx)} (${status})`, parsed.ok ? 'rx' : 'exc');
+          } else if (parsed.errorType === 'mismatch') {
+            addLog('ERR', `[SCAN ID ${id}] ${ModbusRTU.bytesToHex(rx)} [${t('errMismatch', { detail: parsed.detail })}]`, 'err');
           } else {
             state.stats.crc++;
             updateStatsUI();
             addLog('ERR', `[SCAN ID ${id}] ${ModbusRTU.bytesToHex(rx)} [CRC ERR]`, 'warn');
           }
         }
-      } catch (_) {
-      } finally {
-        state.busy = false;
+      } catch (err) {
+        addLog('ERR', `[SCAN ID ${id}] ${localizeError(err)}`, 'err');
+        state.scanActive = false;
       }
     }
+    state.busy = false;
 
     const stopped = !state.scanActive;
     state.scanActive = false;
@@ -1138,11 +1249,36 @@
     }
   }
 
+  function sanitizePreset(p) {
+    if (!p || typeof p !== 'object') return null;
+    const slaveId = readInt(p.slaveId);
+    const fc = readInt(p.fc);
+    const addrMode = String(p.addrMode ?? '0');
+    const startAddr = String(p.startAddr ?? '').trim();
+    const qty = readInt(p.qty ?? 1);
+    if (!Number.isInteger(slaveId) || slaveId < 0 || slaveId > 247) return null;
+    if (![1, 2, 3, 4, 5, 6, 15, 16].includes(fc)) return null;
+    if (!['0', '1', 'modicon'].includes(addrMode)) return null;
+    if (!/^\d{1,6}$/.test(startAddr) || !ModbusRTU.resolveAddress(startAddr, addrMode, fc).ok) return null;
+    const isWrite = ModbusRTU.isWriteFunction(fc);
+    const maxQty = (fc === 1 || fc === 2) ? 2000 : 125;
+    if (!isWrite && (!Number.isInteger(qty) || qty < 1 || qty > maxQty)) return null;
+    return {
+      name: String(p.name ?? '').trim() || `ID${slaveId} FC${fc}`,
+      slaveId,
+      fc,
+      addrMode,
+      startAddr,
+      qty: Number.isInteger(qty) ? qty : 1,
+      writeValue: String(p.writeValue ?? '')
+    };
+  }
+
   function loadPresets() {
     try {
       const raw = localStorage.getItem(PRESETS_KEY);
-      state.presets = raw ? JSON.parse(raw) : [];
-      if (!Array.isArray(state.presets)) state.presets = [];
+      const list = raw ? JSON.parse(raw) : [];
+      state.presets = Array.isArray(list) ? list.map(sanitizePreset).filter(Boolean) : [];
     } catch (_) {
       state.presets = [];
     }
@@ -1163,10 +1299,10 @@
     body.innerHTML = state.presets.map((p, idx) => `
       <tr>
         <td>${escapeHtml(p.name)}</td>
-        <td>${p.slaveId}</td>
-        <td>FC${String(p.fc).padStart(2, '0')}</td>
-        <td>${p.startAddr}</td>
-        <td>${ModbusRTU.isWriteFunction(p.fc) ? escapeHtml(p.writeValue || '') : p.qty}</td>
+        <td>${escapeHtml(p.slaveId)}</td>
+        <td>FC${escapeHtml(String(p.fc).padStart(2, '0'))}</td>
+        <td>${escapeHtml(p.startAddr)}</td>
+        <td>${escapeHtml(ModbusRTU.isWriteFunction(p.fc) ? (p.writeValue || '') : p.qty)}</td>
         <td>
           <div class="btn-group">
             <button type="button" class="btn btn-sm" data-preset-load="${idx}">${t('msgUse')}</button>
@@ -1205,15 +1341,20 @@
   function addCurrentPreset() {
     const name = prompt(t('promptPresetName'), `ID${$('slaveId').value} FC${$('funcCode').value}`);
     if (!name) return;
-    state.presets.push({
-      name: name.trim(),
-      slaveId: Number($('slaveId').value),
-      fc: Number($('funcCode').value),
+    const preset = sanitizePreset({
+      name,
+      slaveId: $('slaveId').value,
+      fc: $('funcCode').value,
       addrMode: $('addrMode').value,
-      startAddr: Number($('startAddr').value),
-      qty: Number($('qty').value),
+      startAddr: $('startAddr').value,
+      qty: $('qty').value,
       writeValue: $('writeData').value
     });
+    if (!preset) {
+      addLog('ERR', t('errPresetInvalid'), 'err');
+      return;
+    }
+    state.presets.push(preset);
     savePresets();
     renderPresets();
   }
@@ -1321,11 +1462,14 @@
       reader.onload = () => {
         try {
           const parsed = JSON.parse(String(reader.result));
-          if (Array.isArray(parsed)) {
-            state.presets = parsed;
-            savePresets();
-            renderPresets();
-          }
+          if (!Array.isArray(parsed)) throw new Error(t('errNotArray'));
+          const valid = parsed.map(sanitizePreset).filter(Boolean);
+          const skipped = parsed.length - valid.length;
+          if (skipped) addLog('WARN', t('errPresetsSkipped', { detail: skipped }), 'warn');
+          if (parsed.length && !valid.length) return;
+          state.presets = valid;
+          savePresets();
+          renderPresets();
         } catch (err) {
           addLog('ERR', t('errImportJson', { detail: err.message }), 'err');
         }

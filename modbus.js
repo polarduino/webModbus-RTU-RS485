@@ -1,5 +1,5 @@
 /**
- * WebModbus Tester v1.0.1 — RTU core protocol utilities
+ * WebModbus Tester v1.1.1 — RTU core protocol utilities
  * Zero dependencies.
  */
 (function (global) {
@@ -66,16 +66,15 @@
   }
 
   function hexToBytes(hexStr) {
-    const cleaned = String(hexStr || '').replace(/0x/gi, '').replace(/[^0-9a-fA-F]/g, '');
-    if (cleaned.length === 0) return new Uint8Array(0);
-    if (cleaned.length % 2 !== 0) {
-      throw makeCodedError('HEX_ODD');
+    const tokens = String(hexStr || '').split(/[\s,;:\-]+/).filter(Boolean);
+    const out = [];
+    for (const token of tokens) {
+      const body = token.replace(/^0x/i, '');
+      if (!/^[0-9a-f]+$/i.test(body)) throw makeCodedError('HEX_CHAR', token);
+      if (body.length % 2 !== 0) throw makeCodedError('HEX_ODD');
+      for (let i = 0; i < body.length; i += 2) out.push(parseInt(body.slice(i, i + 2), 16));
     }
-    const out = new Uint8Array(cleaned.length / 2);
-    for (let i = 0; i < out.length; i++) {
-      out[i] = parseInt(cleaned.substr(i * 2, 2), 16);
-    }
-    return out;
+    return new Uint8Array(out);
   }
 
   function isWriteFunction(fc) {
@@ -96,10 +95,11 @@
    * Resolve user-entered address according to addressing mode ('0', '1', 'modicon').
    */
   function resolveAddress(rawAddr, mode, fc) {
-    const addr = Number(rawAddr);
+    const text = String(rawAddr ?? '').trim();
+    const addr = Number(text);
     const m = String(mode);
 
-    if (!Number.isInteger(addr)) {
+    if (text === '' || !Number.isInteger(addr)) {
       return { ok: false, errorKey: 'errAddrNotInt' };
     }
 
@@ -123,7 +123,10 @@
     }
 
     let info = null;
-    if (addr >= 400001 && addr <= 465536) {
+    if (/^0\d{5}$/.test(text)) {
+      // 6-digit coil notation (0xxxxx) - unambiguous above 9999
+      info = { pdu: addr - 1, expectedFcs: [1, 5, 15], expectedLabel: 'FC01/05/15' };
+    } else if (addr >= 400001 && addr <= 465536) {
       info = { pdu: addr - 400001, expectedFcs: [3, 6, 16], expectedLabel: 'FC03/06/16' };
     } else if (addr >= 40001 && addr <= 49999) {
       info = { pdu: addr - 40001, expectedFcs: [3, 6, 16], expectedLabel: 'FC03/06/16' };
@@ -180,7 +183,7 @@
     if (fc === 2) {
       return String((wireAddr >= 9999 ? 100001 : 10001) + wireAddr);
     }
-    return wireAddr < 9999 ? String(1 + wireAddr).padStart(5, '0') : String(1 + wireAddr);
+    return String(1 + wireAddr).padStart(wireAddr < 9999 ? 5 : 6, '0');
   }
 
   function parseNumberToken(token) {
@@ -194,12 +197,16 @@
 
   function buildRequestFrame({ slaveId, fc, address, qty, writeValue }) {
     const addr = address & 0xFFFF;
+    const checkRange = (count) => {
+      if (addr + count > 65536) throw makeCodedError('ADDR_OVERFLOW', `${addr} + ${count}`);
+    };
 
     if (fc === 1 || fc === 2 || fc === 3 || fc === 4) {
       const maxQty = (fc === 1 || fc === 2) ? 2000 : 125;
       if (!Number.isInteger(qty) || qty < 1 || qty > maxQty) {
         throw makeCodedError('INVALID_QTY', `1–${maxQty}`);
       }
+      checkRange(qty);
       const pdu = new Uint8Array([
         slaveId & 0xFF,
         fc & 0xFF,
@@ -262,6 +269,8 @@
         throw makeCodedError('INVALID_BIT_TOKEN', t);
       });
       const count = bits.length;
+      if (count > 1968) throw makeCodedError('INVALID_QTY', '1–1968');
+      checkRange(count);
       const byteCount = Math.ceil(count / 8);
       const data = new Uint8Array(byteCount);
       for (let i = 0; i < count; i++) {
@@ -293,6 +302,8 @@
         return n & 0xFFFF;
       });
       const count = regs.length;
+      if (count > 123) throw makeCodedError('INVALID_QTY', '1–123');
+      checkRange(count);
       const byteCount = count * 2;
       const pdu = new Uint8Array(7 + byteCount);
       pdu[0] = slaveId & 0xFF;
@@ -326,8 +337,31 @@
     return null;
   }
 
+  /** Returns a short reason when a CRC-valid frame does not answer the request. */
+  function matchResponse(frame, meta) {
+    if (!meta) return null;
+    if (meta.slaveId !== undefined && frame[0] !== meta.slaveId) return `ID ${frame[0]} != ${meta.slaveId}`;
+    if (meta.fc === undefined) return null;
+    const fc = frame[1];
+    if ((fc & 0x7F) !== meta.fc) return `FC ${fc & 0x7F} != ${meta.fc}`;
+    if (fc & 0x80) return frame.length === 5 ? null : `LEN ${frame.length} != 5`;
+    if (fc >= 1 && fc <= 4) {
+      const count = fc <= 2 ? Math.ceil(meta.qty / 8) : meta.qty * 2;
+      if (frame[2] !== count || frame.length !== count + 5) return `BYTES ${frame[2]} != ${count}`;
+      return null;
+    }
+    // Write acknowledge echoes address + value/quantity
+    if (frame.length !== 8) return `LEN ${frame.length} != 8`;
+    if (meta.request) {
+      for (let i = 2; i < 6; i++) {
+        if (frame[i] !== meta.request[i]) return 'ECHO';
+      }
+    }
+    return null;
+  }
+
   function parseResponse(frame, requestMeta) {
-    if (!frame || frame.length < 4) {
+    if (!frame || frame.length < 5) {
       return { ok: false, errorType: 'short' };
     }
     if (!verifyCrc(frame)) {
@@ -335,6 +369,9 @@
     }
     const slaveId = frame[0];
     const fc = frame[1];
+
+    const mismatch = matchResponse(frame, requestMeta);
+    if (mismatch) return { ok: false, errorType: 'mismatch', detail: mismatch };
 
     if (fc & 0x80) {
       const code = frame[2];
