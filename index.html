@@ -3,20 +3,35 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>WebModbus Tester</title>
+  <title>WebModbus Tester v1.0.1</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <h1 data-i18n="appTitle">WebModbus Tester</h1>
-      <span class="version" id="appVersion">v1.0.0</span>
+      <span class="version" id="appVersion">v1.0.1</span>
       <span class="badge badge-rtu">RTU</span>
     </div>
     <div class="topbar-controls">
       <div class="lang-switch" role="group" aria-label="Language">
-        <button type="button" class="btn-chip active" data-lang="pl" title="Polski">🇵🇱 PL</button>
-        <button type="button" class="btn-chip" data-lang="en" title="English">🇬🇧 EN</button>
+        <button type="button" class="btn-chip btn-lang active" data-lang="pl" title="Polski">
+          <svg class="flag-icon" viewBox="0 0 18 12" width="18" height="12" aria-hidden="true">
+            <rect width="18" height="6" y="0" fill="#FFFFFF"/>
+            <rect width="18" height="6" y="6" fill="#DC143C"/>
+          </svg>
+          <span>PL</span>
+        </button>
+        <button type="button" class="btn-chip btn-lang" data-lang="en" title="English">
+          <svg class="flag-icon" viewBox="0 0 60 40" width="18" height="12" aria-hidden="true">
+            <rect width="60" height="40" fill="#012169"/>
+            <path d="M0,0 L60,40 M60,0 L0,40" stroke="#FFFFFF" stroke-width="8"/>
+            <path d="M0,0 L60,40 M60,0 L0,40" stroke="#C8102E" stroke-width="4"/>
+            <path d="M30,0 V40 M0,20 H60" stroke="#FFFFFF" stroke-width="12"/>
+            <path d="M30,0 V40 M0,20 H60" stroke="#C8102E" stroke-width="7"/>
+          </svg>
+          <span>EN</span>
+        </button>
       </div>
       <div class="theme-switch" role="group" aria-label="Theme">
         <button type="button" class="btn-chip" data-theme-set="light" data-i18n="themeLight">Jasny</button>
@@ -27,7 +42,7 @@
   </header>
 
   <main class="layout">
-    <!-- Left / Top: Connection & Query -->
+    <!-- Left / Top: Connection, Query, Results -->
     <div class="col-main">
       <!-- Connection Panel -->
       <section class="card">
@@ -75,7 +90,8 @@
           </label>
           <label>
             <span data-i18n="lblFrameGap">Przerwa ramki (ms)</span>
-            <input type="number" id="frameGapMs" min="2" max="500" step="1" value="15" title="Silence timeout for end-of-frame">
+            <input type="number" id="frameGapMs" min="2" max="500" step="1" value="30" data-i18n-title="titleFrameGap" title="Czas ciszy końca ramki: 25 ms bufor Windows/USB + t3.5">
+            <small class="field-hint" id="frameGapAutoHint">auto: 30 ms</small>
           </label>
         </div>
 
@@ -130,13 +146,15 @@
             <label>
               <span data-i18n="lblAddrMode">Adresowanie</span>
               <select id="addrMode">
-                <option value="0" selected data-i18n="optAddr0">0-based (PDU)</option>
-                <option value="1" data-i18n="optAddr1">1-based (+1)</option>
+                <option value="0" selected data-i18n="optAddr0">0-based (PDU: 0–65535)</option>
+                <option value="1" data-i18n="optAddr1">1-based (1–65536 → PDU-1)</option>
+                <option value="modicon" data-i18n="optAddrModicon">Modicon (auto: 40001…)</option>
               </select>
             </label>
             <label>
               <span data-i18n="lblStartAddr">Adres początkowy</span>
-              <input type="number" id="startAddr" min="0" max="65536" value="0">
+              <input type="number" id="startAddr" min="0" max="65535" value="0">
+              <small class="addr-preview" id="addrPreview">PDU: 0 (0x0000)</small>
             </label>
             <label id="qtyWrap">
               <span data-i18n="lblQty">Ilość</span>
@@ -147,7 +165,7 @@
           <div id="writeWrap" class="write-box hidden">
             <label class="full-width">
               <span id="lblWriteData" data-i18n="lblWriteValue">Wartość do zapisu</span>
-              <input type="text" id="writeData" placeholder="np. 1234 lub 0x04D2 (dla FC16: po przecinku)">
+              <input type="text" id="writeData" data-i18n-placeholder="phWriteData" placeholder="np. 1234 lub 0x04D2 (dla FC16: po przecinku)">
             </label>
             <small class="hint" id="writeHint"></small>
           </div>
@@ -216,6 +234,7 @@
             <label>
               <span data-i18n="lblScanAddr">Adres rejestru</span>
               <input type="number" id="scanAddr" min="0" max="65535" value="0">
+              <small class="addr-preview" id="scanAddrPreview">PDU: 0 (0x0000)</small>
             </label>
             <label>
               <span data-i18n="lblScanTimeout">Timeout / ID (ms)</span>
@@ -284,7 +303,11 @@
         <div class="card-header">
           <h2 data-i18n="secResults">Wyniki odczytu</h2>
           <div class="result-controls">
-            <label class="inline-label">
+            <div class="view-switch" id="viewSwitch" role="group" aria-label="Register width">
+              <button type="button" class="btn-chip active" data-view-set="16">16-bit</button>
+              <button type="button" class="btn-chip" data-view-set="32">32-bit</button>
+            </div>
+            <label class="inline-label hidden" id="byteOrderWrap">
               <span data-i18n="lblByteOrder">Kolejność 32-bit</span>
               <select id="byteOrder">
                 <option value="ABCD" selected>ABCD (Big-Endian)</option>
@@ -304,13 +327,10 @@
                 <th>INT16</th>
                 <th>HEX</th>
                 <th>BIN</th>
-                <th>UINT32</th>
-                <th>INT32</th>
-                <th>FLOAT32</th>
               </tr>
             </thead>
             <tbody id="resultsBody">
-              <tr><td colspan="8" class="empty-row" data-i18n="emptyResults">Brak danych</td></tr>
+              <tr><td colspan="5" class="empty-row" data-i18n="emptyResults">Brak danych</td></tr>
             </tbody>
           </table>
         </div>
