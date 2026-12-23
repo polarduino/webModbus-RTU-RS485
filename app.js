@@ -1,10 +1,10 @@
 /**
- * WebModbus Tester v1.0.1 — UI & Web Serial controller
+ * WebModbus Tester v1.1.0 — UI & Transport controller
  */
 (function () {
   'use strict';
 
-  const APP_VERSION = 'v1.0.1';
+  const APP_VERSION = 'v1.1.0';
   const PRESETS_KEY = 'webmodbus_presets_v1';
   const PREFS_KEY = 'webmodbus_prefs_v1';
 
@@ -14,7 +14,22 @@
       themeLight: 'Jasny',
       themeAuto: 'Auto',
       themeDark: 'Ciemny',
-      secConnection: 'Połączenie (Web Serial)',
+      secConnection: 'Połączenie',
+      detectedAndroid: 'Wykryto: Android',
+      detectedDesktop: 'Wykryto: PC',
+      modeCom: 'Windows / PC (COM)',
+      modeWebUsb: 'Android (USB OTG)',
+      modeBtSpp: 'BT SPP (Bluetooth)',
+      hintModeCom: 'Kiedy użyć: kabel USB–RS485 lub port COM na komputerze (Windows / Linux / macOS) w Chrome lub Edge.',
+      hintModeWebUsb: 'Kiedy użyć: kabel USB–RS485 podpięty przez OTG do telefonu/tabletu Android (FTDI, CH340/CH341, CP210x, PL2303, CDC-ACM).',
+      hintModeBtSpp: 'Kiedy użyć: sparowany moduł Bluetooth Classic (np. HC-05, HC-06, mostek BT–RS485; profil SPP). Brak obsługi BLE (HM-10, ESP32 BLE). Prędkość RS485 ustawiasz po stronie modułu BT.',
+      warnComOnAndroid: 'Wykryto Android: dla kabla USB–RS485 przełącz na „2. Android (USB OTG)”, a dla Bluetooth na „3. BT SPP”.',
+      warnUsbOnDesktop: 'Wykryto komputer: systemowy sterownik portu COM zwykle blokuje WebUSB — zalecany jest tryb „1. Windows / PC (COM)”.',
+      warnBtAndroidVer: 'Na Androidzie profil BT SPP wymaga zwykle Chrome 138+ lub nowszej przeglądarki Chromium. W razie pustej listy po włączeniu BT uruchom przeglądarkę ponownie.',
+      warnNoSerialApi: 'Ta przeglądarka nie obsługuje Web Serial API dla wybranego trybu. Użyj Chrome lub Edge.',
+      warnNoWebUsbApi: 'Ta przeglądarka nie obsługuje WebUSB API. Użyj Chrome lub Edge.',
+      warnInsecureContext: 'Połączenie wymaga bezpiecznego kontekstu (HTTPS lub localhost) — otwarcie z pliku lokalnego lub http://IP blokuje dostęp do portów.',
+      lblShowAllUsb: 'Pokaż wszystkie urządzenia USB (diagnostyka VID:PID)',
       statusDisconnected: 'Rozłączono',
       statusConnected: 'Połączono',
       lblBaud: 'Prędkość (Baud)',
@@ -27,7 +42,6 @@
       titleFrameGap: 'Czas ciszy końca ramki: 25 ms stały bufor Windows/USB + t3.5',
       btnConnect: 'Połącz port',
       btnDisconnect: 'Rozłącz',
-      warnNoWebSerial: 'Ta przeglądarka nie obsługuje Web Serial API. Użyj Chrome lub Edge (HTTPS lub localhost).',
       tabQuery: 'Zapytanie RTU',
       tabRaw: 'Tryb RAW (HEX)',
       tabScan: 'Skaner Slave ID',
@@ -87,8 +101,9 @@
       msgUse: 'Użyj',
       msgDel: 'Usuń',
       msgBroadcastErr: 'Adres 0 (Broadcast) jest dozwolony tylko dla FC05, FC06, FC15, FC16.',
-      msgPortOpened: 'Port szeregowy otwarty',
-      msgPortClosed: 'Port szeregowy zamknięty',
+      msgPortOpened: 'Połączono',
+      msgPortClosed: 'Rozłączono port',
+      msgPortLost: 'Urządzenie zostało odłączone.',
       msgScanDone: 'Skanowanie zakończone. Znaleziono:',
       msgScanStopped: 'Skanowanie zatrzymane.',
       msgScanBusy: 'Zatrzymaj polling przed skanowaniem.',
@@ -111,14 +126,37 @@
       errAddr1Range: '1-based: dozwolony zakres 1–65536 (brak adresu 0).',
       errModiconInvalid: 'Modicon: nieprawidłowy adres (użyj 40001–49999 / 30001–39999 / 10001–19999 / 1–65536).',
       warnModiconMismatch: 'Prefiks {addr} nie pasuje do FC{fc} (oczekiwano {expected}) → wysłano PDU {pdu} (0x{pduHex}).',
-      errImportJson: 'Błąd importu JSON: {detail}'
+      errImportJson: 'Błąd importu JSON: {detail}',
+      errApiNoSerial: 'Brak wsparcia Web Serial API w tej przeglądarce.',
+      errApiNoWebUsb: 'Brak wsparcia WebUSB API w tej przeglądarce.',
+      errUsbUnsupported: 'Nieobsługiwany chipset USB ({detail}). Sprawdź wpis interfejsów w logu.',
+      errUsbNoEndpoints: 'Brak endpointów bulk IN/OUT w wybranym urządzeniu USB ({detail}).',
+      errUsbBaudUnsupported: 'Nieobsługiwany baudrate dla CH340/CH341: {detail}',
+      errUsbWriteStall: 'Błąd zapisu USB (STALL) — spróbuj ponownie.',
+      errUsbWrite: 'Błąd zapisu USB ({detail}).',
+      errPortNotOpen: 'Port nie jest otwarty.'
     },
     en: {
       appTitle: 'WebModbus Tester',
       themeLight: 'Light',
       themeAuto: 'Auto',
       themeDark: 'Dark',
-      secConnection: 'Connection (Web Serial)',
+      secConnection: 'Connection',
+      detectedAndroid: 'Detected: Android',
+      detectedDesktop: 'Detected: PC',
+      modeCom: 'Windows / PC (COM)',
+      modeWebUsb: 'Android (USB OTG)',
+      modeBtSpp: 'BT SPP (Bluetooth)',
+      hintModeCom: 'When to use: USB–RS485 cable or COM port on desktop (Windows / Linux / macOS) in Chrome or Edge.',
+      hintModeWebUsb: 'When to use: USB–RS485 cable via OTG on an Android phone/tablet (FTDI, CH340/CH341, CP210x, PL2303, CDC-ACM).',
+      hintModeBtSpp: 'When to use: paired Bluetooth Classic module (e.g. HC-05, HC-06, BT–RS485 bridge; SPP profile). No BLE support (HM-10, ESP32 BLE). RS485 baud rate is configured on the BT module itself.',
+      warnComOnAndroid: 'Android detected: switch to "2. Android (USB OTG)" for a USB cable, or "3. BT SPP" for Bluetooth.',
+      warnUsbOnDesktop: 'Desktop detected: the OS COM driver typically locks USB devices — "1. Windows / PC (COM)" is recommended.',
+      warnBtAndroidVer: 'On Android, BT SPP typically requires Chrome 138+ or a newer Chromium browser. If the list is empty after enabling BT, restart the browser.',
+      warnNoSerialApi: 'This browser does not support Web Serial API for the selected mode. Use Chrome or Edge.',
+      warnNoWebUsbApi: 'This browser does not support WebUSB API. Use Chrome or Edge.',
+      warnInsecureContext: 'Ports require a secure context (HTTPS or localhost) — opening via local file or http://IP blocks access.',
+      lblShowAllUsb: 'Show all USB devices (VID:PID diagnostics)',
       statusDisconnected: 'Disconnected',
       statusConnected: 'Connected',
       lblBaud: 'Baud Rate',
@@ -131,7 +169,6 @@
       titleFrameGap: 'End-of-frame silence: 25 ms fixed Windows/USB buffer + t3.5',
       btnConnect: 'Connect Port',
       btnDisconnect: 'Disconnect',
-      warnNoWebSerial: 'This browser does not support Web Serial API. Use Chrome or Edge (HTTPS or localhost).',
       tabQuery: 'RTU Query',
       tabRaw: 'RAW Mode (HEX)',
       tabScan: 'Slave ID Scanner',
@@ -191,8 +228,9 @@
       msgUse: 'Load',
       msgDel: 'Delete',
       msgBroadcastErr: 'Address 0 (Broadcast) is only allowed for FC05, FC06, FC15, FC16.',
-      msgPortOpened: 'Serial port opened',
-      msgPortClosed: 'Serial port closed',
+      msgPortOpened: 'Connected',
+      msgPortClosed: 'Port disconnected',
+      msgPortLost: 'Device was disconnected.',
       msgScanDone: 'Scan complete. Found:',
       msgScanStopped: 'Scan stopped.',
       msgScanBusy: 'Stop polling before scanning.',
@@ -215,17 +253,27 @@
       errAddr1Range: '1-based: allowed range is 1–65536 (address 0 is invalid).',
       errModiconInvalid: 'Modicon: invalid address (use 40001–49999 / 30001–39999 / 10001–19999 / 1–65536).',
       warnModiconMismatch: 'Prefix {addr} does not match FC{fc} (expected {expected}) → sending PDU {pdu} (0x{pduHex}).',
-      errImportJson: 'JSON import error: {detail}'
+      errImportJson: 'JSON import error: {detail}',
+      errApiNoSerial: 'Web Serial API is not supported in this browser.',
+      errApiNoWebUsb: 'WebUSB API is not supported in this browser.',
+      errUsbUnsupported: 'Unsupported USB chipset ({detail}). Check interface details in the log.',
+      errUsbNoEndpoints: 'No bulk IN/OUT endpoints found on USB device ({detail}).',
+      errUsbBaudUnsupported: 'Unsupported CH340/CH341 baud rate: {detail}',
+      errUsbWriteStall: 'USB write error (STALL) — please retry.',
+      errUsbWrite: 'USB write error ({detail}).',
+      errPortNotOpen: 'Port is not open.'
     }
   };
+
+  const VALID_TRANSPORTS = ['com', 'webusb', 'bt-spp'];
 
   const state = {
     lang: 'pl',
     theme: 'auto',
+    platform: SerialTransport.detectPlatform(),
+    transportMode: SerialTransport.getDefaultMode(),
     resultView: '16',
-    port: null,
-    reader: null,
-    readLoopActive: false,
+    transport: null,
     rxWaiter: null,
     busy: false,
     pollTimer: null,
@@ -262,7 +310,15 @@
       INVALID_BIT_TOKEN: 'errInvalidBitToken',
       EMPTY_REGS: 'errEmptyRegs',
       INVALID_REG_TOKEN: 'errInvalidRegToken',
-      UNSUPPORTED_FC: 'errUnsupportedFc'
+      UNSUPPORTED_FC: 'errUnsupportedFc',
+      API_NO_SERIAL: 'errApiNoSerial',
+      API_NO_WEBUSB: 'errApiNoWebUsb',
+      USB_UNSUPPORTED_DEVICE: 'errUsbUnsupported',
+      USB_NO_ENDPOINTS: 'errUsbNoEndpoints',
+      USB_BAUD_UNSUPPORTED: 'errUsbBaudUnsupported',
+      USB_WRITE_STALL: 'errUsbWriteStall',
+      USB_WRITE_ERR: 'errUsbWrite',
+      PORT_NOT_OPEN: 'errPortNotOpen'
     };
     if (err.code && map[err.code]) {
       return t(map[err.code], { detail: err.detail ?? '' });
@@ -285,8 +341,10 @@
       btn.classList.toggle('active', btn.dataset.lang === state.lang);
     });
 
+    $('detectedPlatform').textContent = t(state.platform === 'android' ? 'detectedAndroid' : 'detectedDesktop');
+
     const pill = $('connStatus');
-    pill.textContent = t(state.port ? 'statusConnected' : 'statusDisconnected');
+    pill.textContent = t(state.transport ? 'statusConnected' : 'statusDisconnected');
 
     if (state.scanState.status === 'done') {
       $('scanStatusText').textContent = `${t('msgScanDone')} ${state.scanState.found}`;
@@ -298,10 +356,73 @@
       btn.textContent = t('msgUse');
     });
 
+    updateTransportUI();
     updateFcUI();
     updateAddressPreviews();
     renderResults();
     renderPresets();
+  }
+
+  function updateTransportUI() {
+    const mode = state.transportMode;
+    const isConnected = Boolean(state.transport);
+    const isBt = mode === 'bt-spp';
+    const isUsb = mode === 'webusb';
+    const supported = SerialTransport.isModeSupported(mode);
+
+    document.querySelectorAll('[data-transport]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.transport === mode);
+      btn.disabled = isConnected;
+    });
+
+    // Dynamic "When to use" hint
+    const hintKey = isUsb ? 'hintModeWebUsb' : (isBt ? 'hintModeBtSpp' : 'hintModeCom');
+    $('transportHint').textContent = t(hintKey);
+
+    // Mismatch / environment note
+    let warnText = '';
+    if (mode === 'com' && state.platform === 'android') {
+      warnText = t('warnComOnAndroid');
+    } else if (mode === 'webusb' && state.platform === 'desktop') {
+      warnText = t('warnUsbOnDesktop');
+    } else if (mode === 'bt-spp' && state.platform === 'android') {
+      warnText = t('warnBtAndroidVer');
+    }
+    const warnEl = $('transportMismatchWarn');
+    warnEl.textContent = warnText;
+    warnEl.classList.toggle('hidden', !warnText);
+
+    // Mode-specific controls
+    $('chkShowAllUsbWrap').classList.toggle('hidden', !isUsb);
+
+    const disableSerialParams = isBt || isConnected;
+    $('baudRate').disabled = disableSerialParams;
+    $('customBaud').disabled = disableSerialParams;
+    $('parity').disabled = disableSerialParams;
+    $('stopBits').disabled = disableSerialParams;
+    $('chkRts').disabled = isBt;
+    $('chkDtr').disabled = isBt;
+
+    $('lblBaudWrap').classList.toggle('is-disabled', isBt);
+    $('lblParityWrap').classList.toggle('is-disabled', isBt);
+    $('lblStopWrap').classList.toggle('is-disabled', isBt);
+    $('chkRtsWrap').classList.toggle('hidden', isBt);
+    $('chkDtrWrap').classList.toggle('hidden', isBt);
+
+    // API support & secure context check
+    const apiWarn = $('apiWarn');
+    if (!window.isSecureContext) {
+      apiWarn.textContent = t('warnInsecureContext');
+      apiWarn.classList.remove('hidden');
+      $('btnConnect').disabled = true;
+    } else if (!supported) {
+      apiWarn.textContent = t(isUsb ? 'warnNoWebUsbApi' : 'warnNoSerialApi');
+      apiWarn.classList.remove('hidden');
+      $('btnConnect').disabled = true;
+    } else {
+      apiWarn.classList.add('hidden');
+      $('btnConnect').disabled = isConnected;
+    }
   }
 
   function applyTheme(theme) {
@@ -326,12 +447,23 @@
       const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
       if (p.lang === 'pl' || p.lang === 'en') state.lang = p.lang;
       if (p.theme === 'light' || p.theme === 'dark' || p.theme === 'auto') state.theme = p.theme;
-    } catch (_) {}
+      if (VALID_TRANSPORTS.includes(p.transport)) {
+        state.transportMode = p.transport;
+      } else {
+        state.transportMode = SerialTransport.getDefaultMode();
+      }
+    } catch (_) {
+      state.transportMode = SerialTransport.getDefaultMode();
+    }
   }
 
   function savePrefs() {
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ lang: state.lang, theme: state.theme }));
+      localStorage.setItem(PREFS_KEY, JSON.stringify({
+        lang: state.lang,
+        theme: state.theme,
+        transport: state.transportMode
+      }));
     } catch (_) {}
   }
 
@@ -381,7 +513,6 @@
     pill.classList.toggle('disconnected', !connected);
     pill.textContent = t(connected ? 'statusConnected' : 'statusDisconnected');
 
-    $('btnConnect').disabled = connected;
     $('btnDisconnect').disabled = !connected;
     $('btnSend').disabled = !connected;
     $('btnSendRaw').disabled = !connected;
@@ -391,6 +522,7 @@
       state.scanActive = false;
       $('btnScanStop').disabled = true;
     }
+    updateTransportUI();
   }
 
   function updateAddrInputBounds() {
@@ -489,85 +621,71 @@
   }
 
   async function applySignals() {
-    if (!state.port || typeof state.port.setSignals !== 'function') return;
+    if (!state.transport) return;
     try {
-      await state.port.setSignals({
-        requestToSend: $('chkRts').checked,
-        dataTerminalReady: $('chkDtr').checked
+      await state.transport.setSignals({
+        rts: $('chkRts').checked,
+        dtr: $('chkDtr').checked
       });
     } catch (_) {}
   }
 
+  function settlePendingRx() {
+    if (state.rxWaiter) {
+      const w = state.rxWaiter;
+      state.rxWaiter = null;
+      w.resolve(new Uint8Array(0));
+    }
+  }
+
+  function handleTransportDisconnect() {
+    state.transport = null;
+    settlePendingRx();
+    setConnectedUI(false);
+    addLog('WARN', t('msgPortLost'), 'warn');
+  }
+
   async function connectPort() {
-    if (!('serial' in navigator)) return;
+    if (state.transport) return;
     try {
-      const port = await navigator.serial.requestPort();
-      await port.open({
+      const session = await SerialTransport.open({
+        mode: state.transportMode,
         baudRate: getBaudRate(),
-        dataBits: 8,
         parity: $('parity').value,
         stopBits: Number($('stopBits').value),
-        flowControl: 'none'
+        rts: $('chkRts').checked,
+        dtr: $('chkDtr').checked,
+        showAllUsb: $('chkShowAllUsb').checked,
+        onInfo: (msg) => addLog('INFO', msg, 'info'),
+        onChunk: (chunk) => {
+          if (state.rxWaiter) state.rxWaiter.onChunk(chunk);
+        },
+        onError: (err) => {
+          addLog('ERR', `RX error: ${localizeError(err)}`, 'err');
+        },
+        onDisconnect: handleTransportDisconnect
       });
-      state.port = port;
-      await applySignals();
+
+      state.transport = session;
       setConnectedUI(true);
-      addLog('INFO', `${t('msgPortOpened')} (${getBaudRate()} 8${$('parity').value[0].toUpperCase()}${$('stopBits').value}, gap ${getFrameGapMs()} ms)`, 'info');
-      startReadLoop();
+      addLog('INFO', `${t('msgPortOpened')}: ${session.description}, gap ${getFrameGapMs()} ms`, 'info');
     } catch (err) {
-      addLog('ERR', String(err.message || err), 'err');
+      if (err && err.name === 'NotFoundError') return; // User canceled picker
+      addLog('ERR', localizeError(err), 'err');
     }
   }
 
   async function disconnectPort() {
     stopPolling();
     state.scanActive = false;
-    state.readLoopActive = false;
-    if (state.rxWaiter) {
-      const w = state.rxWaiter;
-      state.rxWaiter = null;
-      w.resolve(new Uint8Array(0));
+    settlePendingRx();
+    const tSession = state.transport;
+    state.transport = null;
+    if (tSession) {
+      try { await tSession.close(); } catch (_) {}
     }
-    try {
-      if (state.reader) {
-        await state.reader.cancel();
-        state.reader.releaseLock();
-        state.reader = null;
-      }
-    } catch (_) {}
-    try {
-      if (state.port) {
-        await state.port.close();
-        state.port = null;
-      }
-    } catch (_) {}
     setConnectedUI(false);
     addLog('INFO', t('msgPortClosed'), 'info');
-  }
-
-  async function startReadLoop() {
-    if (!state.port || !state.port.readable) return;
-    state.readLoopActive = true;
-    while (state.port && state.port.readable && state.readLoopActive) {
-      const reader = state.port.readable.getReader();
-      state.reader = reader;
-      try {
-        while (state.readLoopActive) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          if (value && value.length > 0 && state.rxWaiter) {
-            state.rxWaiter.onChunk(value);
-          }
-        }
-      } catch (err) {
-        if (state.readLoopActive) {
-          addLog('ERR', `RX read error: ${err.message || err}`, 'err');
-        }
-      } finally {
-        try { reader.releaseLock(); } catch (_) {}
-        state.reader = null;
-      }
-    }
   }
 
   function concatBytes(chunks) {
@@ -583,9 +701,8 @@
   }
 
   async function transceive(frame, timeoutMs, gapMs, expectReply) {
-    if (!state.port || !state.port.writable) throw new Error('Port not connected');
+    if (!state.transport) throw Object.assign(new Error('Port not open'), { code: 'PORT_NOT_OPEN' });
 
-    const writer = state.port.writable.getWriter();
     let rxPromise = null;
 
     if (expectReply) {
@@ -623,18 +740,14 @@
       });
     }
 
-    try {
-      await writer.write(frame);
-    } finally {
-      writer.releaseLock();
-    }
+    await state.transport.write(frame);
 
     if (!expectReply) return null;
     return await rxPromise;
   }
 
   async function sendQueryOnce() {
-    if (!state.port || state.busy) return;
+    if (!state.transport || state.busy) return;
     const slaveId = Number($('slaveId').value);
     const fc = Number($('funcCode').value);
     const addrMode = $('addrMode').value;
@@ -723,7 +836,7 @@
   }
 
   async function sendRawFrame() {
-    if (!state.port || state.busy) return;
+    if (!state.transport || state.busy) return;
     let bytes;
     try {
       bytes = ModbusRTU.hexToBytes($('rawHex').value);
@@ -921,7 +1034,7 @@
   }
 
   async function runScanner() {
-    if (!state.port) return;
+    if (!state.transport) return;
     if (state.pollTimer) {
       addLog('WARN', t('msgScanBusy'), 'warn');
       return;
@@ -963,7 +1076,7 @@
     let found = 0;
 
     for (let id = fromId; id <= toId; id++) {
-      if (!state.scanActive || !state.port) break;
+      if (!state.scanActive || !state.transport) break;
       const doneCount = id - fromId + 1;
       $('scanProgress').value = Math.round((doneCount / total) * 100);
       $('scanStatusText').textContent = `ID ${id} / ${toId}`;
@@ -1017,7 +1130,7 @@
     const stopped = !state.scanActive;
     state.scanActive = false;
     state.scanState = { status: stopped ? 'stopped' : 'done', found };
-    $('btnScanStart').disabled = !state.port;
+    $('btnScanStart').disabled = !state.transport;
     $('btnScanStop').disabled = true;
     $('scanStatusText').textContent = stopped ? t('msgScanStopped') : `${t('msgScanDone')} ${found}`;
     if (found === 0) {
@@ -1129,11 +1242,6 @@
   function bindEvents() {
     $('appVersion').textContent = APP_VERSION;
 
-    if (!('serial' in navigator)) {
-      $('webSerialWarn').classList.remove('hidden');
-      $('btnConnect').disabled = true;
-    }
-
     document.querySelectorAll('[data-lang]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.lang = btn.dataset.lang;
@@ -1144,6 +1252,18 @@
 
     document.querySelectorAll('[data-theme-set]').forEach((btn) => {
       btn.addEventListener('click', () => applyTheme(btn.dataset.themeSet));
+    });
+
+    document.querySelectorAll('[data-transport]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (state.transport) return;
+        const next = btn.dataset.transport;
+        if (VALID_TRANSPORTS.includes(next)) {
+          state.transportMode = next;
+          savePrefs();
+          updateTransportUI();
+        }
+      });
     });
 
     document.querySelectorAll('[data-view-set]').forEach((btn) => {
@@ -1240,6 +1360,9 @@
     window.addEventListener('beforeunload', () => {
       stopPolling();
       state.scanActive = false;
+      if (state.transport) {
+        state.transport.close().catch(() => {});
+      }
     });
   }
 
